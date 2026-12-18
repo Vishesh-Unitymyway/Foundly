@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import pytest
 from boto3.dynamodb.types import TypeSerializer
 from botocore.exceptions import ClientError
 
@@ -33,7 +34,8 @@ class FakeTable:
     name = "reports"
 
     def __init__(self) -> None:
-        self.meta = SimpleNamespace(client=FakeClient())
+        self.meta = SimpleNamespace(client=object())
+        self.client = FakeClient()
         self.put_calls = []
         self.items = {}
 
@@ -48,12 +50,19 @@ class FakeClient:
     def __init__(self) -> None:
         self.transaction_calls = []
         self.fail_transactions = False
+        self.cancellation_reasons = []
 
     def transact_write_items(self, **kwargs):
         self.transaction_calls.append(kwargs)
         if self.fail_transactions:
             raise ClientError(
-                {"Error": {"Code": "TransactionCanceledException", "Message": "duplicate"}},
+                {
+                    "Error": {
+                        "Code": "TransactionCanceledException",
+                        "Message": "duplicate",
+                    },
+                    "CancellationReasons": self.cancellation_reasons,
+                },
                 "TransactWriteItems",
             )
 
@@ -61,6 +70,7 @@ class FakeClient:
 def repository(table: FakeTable) -> DynamoDbReportRepository:
     instance = object.__new__(DynamoDbReportRepository)
     instance._table = table
+    instance._client = table.client
     instance._serializer = TypeSerializer()
     return instance
 
@@ -80,7 +90,7 @@ def test_create_writes_report_and_idempotency_record_in_one_transaction() -> Non
     table = FakeTable()
     repository(table).create(report("report-1"), "retry-key")
 
-    transaction = table.meta.client.transaction_calls[0]["TransactItems"]
+    transaction = table.client.transaction_calls[0]["TransactItems"]
     assert len(transaction) == 2
     assert transaction[0]["Put"]["Item"]["PK"]["S"] == "REPORT#report-1"
     assert transaction[1]["Put"]["Item"]["report_id"]["S"] == "report-1"
@@ -88,7 +98,7 @@ def test_create_writes_report_and_idempotency_record_in_one_transaction() -> Non
 
 def test_duplicate_idempotency_retry_returns_the_original_report() -> None:
     table = FakeTable()
-    table.meta.client.fail_transactions = True
+    table.client.fail_transactions = True
     original = report("original-report")
     serialized = DynamoDbReportRepository._serialize(original)
     serialized.update(PK="REPORT#original-report", SK="METADATA")
@@ -101,3 +111,20 @@ def test_duplicate_idempotency_retry_returns_the_original_report() -> None:
     retried = instance.create(report("new-report"), "retry-key")
 
     assert retried.report_id == "original-report"
+
+
+def test_transaction_validation_reasons_are_logged_without_report_data(caplog) -> None:
+    table = FakeTable()
+    table.client.fail_transactions = True
+    table.client.cancellation_reasons = [
+        {"Code": "ValidationError", "Message": "Invalid item"},
+        {"Code": "None", "Message": "None"},
+    ]
+
+    with caplog.at_level("ERROR"):
+        with pytest.raises(ClientError):
+            repository(table).create(report("report-1"), "retry-key")
+
+    assert "DynamoDB report transaction cancelled" in caplog.text
+    assert "Invalid item" in caplog.text
+    assert "A black backpack found near the library" not in caplog.text

@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import time
 from typing import Any
 
@@ -11,11 +12,14 @@ from app.core.exceptions import DuplicateReportError
 from app.domain.entities.report import NormalisedAttributes, Report
 from app.domain.enums import FoundReportStatus, LostReportStatus, ReportType
 
+logger = logging.getLogger(__name__)
+
 
 class DynamoDbReportRepository:
     def __init__(self, table_name: str, region_name: str | None = None) -> None:
         dynamodb = boto3.resource("dynamodb", region_name=region_name)
         self._table = dynamodb.Table(table_name)
+        self._client = boto3.client("dynamodb", region_name=region_name)
         self._serializer = TypeSerializer()
 
     def create(self, report: Report, idempotency_key: str | None = None) -> Report:
@@ -45,7 +49,7 @@ class DynamoDbReportRepository:
                     "report_id": report.report_id,
                     "expires_at": int(time.time()) + 24 * 60 * 60,
                 }
-                self._table.meta.client.transact_write_items(
+                self._client.transact_write_items(
                     TransactItems=[
                         {
                             "Put": {
@@ -67,18 +71,30 @@ class DynamoDbReportRepository:
             error_code = error.response["Error"]["Code"]
             if error_code == "ConditionalCheckFailedException":
                 raise DuplicateReportError from error
-            if error_code == "TransactionCanceledException" and idempotency_key is not None:
-                previous = self._table.get_item(
-                    Key={
-                        "PK": self._idempotency_pk(report.created_by, idempotency_key),
-                        "SK": "METADATA",
-                    },
-                    ConsistentRead=True,
-                ).get("Item")
-                if previous is not None:
-                    existing_report = self.get_by_id(previous["report_id"])
-                    if existing_report is not None:
-                        return existing_report
+            if error_code == "TransactionCanceledException":
+                cancellation_reasons = error.response.get("CancellationReasons", [])
+                logger.error(
+                    "DynamoDB report transaction cancelled; reasons=%s",
+                    [
+                        {
+                            "code": reason.get("Code"),
+                            "message": reason.get("Message"),
+                        }
+                        for reason in cancellation_reasons
+                    ],
+                )
+                if idempotency_key is not None:
+                    previous = self._table.get_item(
+                        Key={
+                            "PK": self._idempotency_pk(report.created_by, idempotency_key),
+                            "SK": "METADATA",
+                        },
+                        ConsistentRead=True,
+                    ).get("Item")
+                    if previous is not None:
+                        existing_report = self.get_by_id(previous["report_id"])
+                        if existing_report is not None:
+                            return existing_report
             raise
         return report
 

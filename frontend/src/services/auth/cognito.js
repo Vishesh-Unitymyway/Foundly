@@ -8,12 +8,16 @@ import {
   signUp,
 } from 'aws-amplify/auth'
 
+let isCognitoConfigured = false
+
 export function configureCognito() {
   const userPoolId = import.meta.env.VITE_COGNITO_USER_POOL_ID
   const userPoolClientId = import.meta.env.VITE_COGNITO_USER_POOL_CLIENT_ID
-  const region = import.meta.env.VITE_AWS_REGION
 
-  if (!userPoolId || !userPoolClientId || !region) return false
+  if (!userPoolId || !userPoolClientId) {
+    isCognitoConfigured = false
+    return false
+  }
 
   Amplify.configure({
     Auth: {
@@ -23,14 +27,25 @@ export function configureCognito() {
       },
     },
   })
+  isCognitoConfigured = true
   return true
 }
 
+function requireCognitoConfiguration() {
+  if (!isCognitoConfigured) {
+    throw new Error(
+      'Sign-in is not configured yet. Set VITE_COGNITO_USER_POOL_ID and VITE_COGNITO_USER_POOL_CLIENT_ID in Amplify Hosting, then redeploy the frontend.',
+    )
+  }
+}
+
 export async function cognitoSignIn(email, password) {
+  requireCognitoConfiguration()
   return signIn({ username: email, password })
 }
 
 export async function cognitoSignUp({ email, password, displayName }) {
+  requireCognitoConfiguration()
   return signUp({
     username: email,
     password,
@@ -44,17 +59,21 @@ export async function cognitoSignUp({ email, password, displayName }) {
 }
 
 export async function cognitoConfirmSignUp(email, code) {
+  requireCognitoConfiguration()
   return confirmSignUp({ username: email, confirmationCode: code })
 }
 
 export async function cognitoResendSignUpCode(email) {
+  requireCognitoConfiguration()
   return resendSignUpCode({ username: email })
 }
 
 export async function getCognitoSession() {
+  requireCognitoConfiguration()
   return fetchAuthSession()
 }
 
 export async function cognitoSignOut() {
+  requireCognitoConfiguration()
   await signOut()
 }

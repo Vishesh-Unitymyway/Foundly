@@ -1,3 +1,4 @@
+
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: FOUNDLY serverless MVP infrastructure
@@ -7,12 +8,18 @@ Parameters:
     Type: String
     Default: dev
     AllowedValues: [dev, test, prod]
+
   ProjectName:
     Type: String
     Default: foundly
+
   WebOrigin:
     Type: String
     Default: http://localhost:5173
+
+  AdditionalWebOrigin:
+    Type: String
+    Default: https://foundly-github.amplify.app,https://foundly.amplify.app
 
 Resources:
   FoundlyUserPool:
@@ -58,8 +65,7 @@ Resources:
     Properties:
       CorsConfiguration:
         CorsRules:
-          - AllowedOrigins:
-              - !Ref WebOrigin
+          - AllowedOrigins: !Split [",", !Sub '${WebOrigin},${AdditionalWebOrigin}']
             AllowedMethods: [PUT]
             AllowedHeaders: [Content-Type]
             ExposedHeaders: [ETag]
@@ -240,8 +246,7 @@ Resources:
         ThrottlingBurstLimit: 100
         ThrottlingRateLimit: 50
       CorsConfiguration:
-        AllowOrigins:
-          - !Ref WebOrigin
+        AllowOrigins: !Split [",", !Sub '${WebOrigin},${AdditionalWebOrigin}']
         AllowHeaders: [Authorization, Content-Type, Idempotency-Key]
         AllowMethods: [GET, POST, PUT, PATCH]
       Auth:
@@ -272,7 +277,7 @@ Resources:
           AI_PROVIDER: fallback
           BEDROCK_REGION: !Ref AWS::Region
           BEDROCK_MODEL_ID: ''
-          CORS_ORIGINS: !Ref WebOrigin
+          CORS_ORIGINS: !Join [",", [!Ref WebOrigin, !Ref AdditionalWebOrigin]]
           COGNITO_APP_CLIENT_ID: !Ref FoundlyUserPoolClient
           COGNITO_USER_POOL_ID: !Ref FoundlyUserPool
           REPORTS_TABLE_NAME: !Ref ReportsTable
@@ -344,7 +349,6 @@ Resources:
               Action:
                 - s3:PutObject
                 - s3:GetObject
-                - s3:HeadObject
               Resource: !Sub '${FoundlyUploadsBucket.Arn}/users/*'
             - Effect: Allow
               Action:
@@ -358,12 +362,15 @@ Outputs:
   ApiUrl:
     Description: HTTP API base URL
     Value: !Sub 'https://${FoundlyHttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+
   CognitoUserPoolId:
     Description: Cognito User Pool ID
     Value: !Ref FoundlyUserPool
+
   CognitoAppClientId:
     Description: Cognito web app client ID
     Value: !Ref FoundlyUserPoolClient
+
   UploadsBucketName:
     Description: Private uploads bucket
     Value: !Ref FoundlyUploadsBucket
