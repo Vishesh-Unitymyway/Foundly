@@ -44,24 +44,32 @@ never be enabled outside local development.
 
 ## Current MVP Status
 
-The repository contains local implementations of reporting, matching,
-ownership claims, custody, and handover. A dev stack is deployed, but the
-application is **not production-ready**: claims and handover are still
-in-memory, AWS reservation/return operations are not atomic, and Bedrock uses
-the deterministic fallback.
+The source contains local and DynamoDB-backed implementations of reporting,
+organization-scoped matching, claims, custody, and handover. The existing dev
+stack is deployed, but the latest application changes are not. Treat the live
+application as **not production-ready** until the reviewed migrations and
+application update are completed.
 
 The deployed dev stack is not automatically updated by local source changes.
 The current local authorization, persistence, and validation fixes have not
 been deployed. See [infra/README.md](./infra/README.md) for verified deployment
 state and the remaining deployment prerequisites.
 
+The local venue directory includes the existing `campus-main` fixture and a
+fictional verified Parul demo organization. AWS organization discovery reads
+approved organization and active venue records from DynamoDB; onboarding or the
+development-only seed utility is required to populate them.
+
 The API exposes:
 
 - `/health`
+- `/api/v1/organizations` (verified organization and venue discovery)
+- `/api/v1/notifications`
 - `/api/v1/reports`
 - `/api/v1/reports/mine`
 - `/api/v1/reports/{report_id}`
 - `/api/v1/reports/{report_id}/matches`
+- `/api/v1/admin/matches`
 - `/api/v1/found-reports/{report_id}/claims`
 - `/api/v1/claims/mine`
 - `/api/v1/admin/claims`

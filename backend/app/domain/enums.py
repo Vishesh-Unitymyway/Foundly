@@ -3,7 +3,25 @@ from enum import StrEnum
 
 class ApplicationRole(StrEnum):
     MEMBER = "MEMBER"
+    ORGANIZATION_ADMIN = "ORGANIZATION_ADMIN"
+    ORGANIZATION_STAFF = "ORGANIZATION_STAFF"
+    CUSTODIAN = "CUSTODIAN"
+    PLATFORM_ADMIN = "PLATFORM_ADMIN"
+    # Kept for existing user profiles during migration.
     VENUE_ADMIN = "VENUE_ADMIN"
+
+
+class OrganizationApplicationStatus(StrEnum):
+    PENDING_EMAIL_VERIFICATION = "PENDING_EMAIL_VERIFICATION"
+    PENDING_VERIFICATION = "PENDING_VERIFICATION"
+    VERIFIED = "VERIFIED"
+    REJECTED = "REJECTED"
+    SUSPENDED = "SUSPENDED"
+
+
+class OrganizationStatus(StrEnum):
+    VERIFIED = "VERIFIED"
+    SUSPENDED = "SUSPENDED"
 
 
 class ReportType(StrEnum):
@@ -37,6 +55,7 @@ class MatchStatus(StrEnum):
 class ClaimStatus(StrEnum):
     SUBMITTED = "SUBMITTED"
     UNDER_REVIEW = "UNDER_REVIEW"
+    NEEDS_INFORMATION = "NEEDS_INFORMATION"
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
     WITHDRAWN = "WITHDRAWN"

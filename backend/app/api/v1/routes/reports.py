@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Header, Query
 
 from app.api.v1.container import (
     get_candidate_service,
+    get_match_notification_service,
     get_match_repository,
     get_report_repository,
     get_report_service,
@@ -11,8 +12,12 @@ from app.api.v1.container import (
 from app.api.v1.dependencies import get_current_user
 from app.core.config import get_settings
 from app.domain.entities.user import User
-from app.domain.enums import FoundReportStatus, LostReportStatus, ReportType
-from app.matching.explanations import POSSIBLE_MATCH_THRESHOLD, matching_label
+from app.domain.enums import FoundReportStatus, LostReportStatus, MatchStatus, ReportType
+from app.matching.explanations import (
+    POSSIBLE_MATCH_THRESHOLD,
+    matching_label,
+    suggested_next_action,
+)
 from app.schemas.match import MatchNotificationResponse, MatchResponse
 from app.schemas.report import (
     CreateReportRequest,
@@ -45,6 +50,11 @@ async def create_report(
     report = report_service.create_report(request, actor, idempotency_key)
     matches = get_candidate_service().find_matches(report)
     get_match_repository().replace_for_report(report.report_id, matches)
+    for match in matches:
+        lost = get_report_repository().get_by_id(match.lost_report_id)
+        found = get_report_repository().get_by_id(match.found_report_id)
+        if lost is not None and found is not None:
+            get_match_notification_service().notify_match(match, lost, found)
     return report_service.public_response(report)
 
 
@@ -76,7 +86,11 @@ async def list_my_match_notifications(
 
     for own_report in own_reports:
         for match in get_match_repository().list_for_report(own_report.report_id):
-            if match.score < POSSIBLE_MATCH_THRESHOLD or match.match_id in matches_by_id:
+            if (
+                match.score < POSSIBLE_MATCH_THRESHOLD
+                or match.match_status != MatchStatus.SUGGESTED
+                or match.match_id in matches_by_id
+            ):
                 continue
             counterpart_id = (
                 match.found_report_id
@@ -84,7 +98,7 @@ async def list_my_match_notifications(
                 else match.lost_report_id
             )
             counterpart = report_repository.get_by_id(counterpart_id)
-            if counterpart is None or counterpart.venue_id not in actor.authorised_venue_ids:
+            if counterpart is None or counterpart.organization_id != own_report.organization_id:
                 continue
             own_status_is_open = (
                 own_report.status == LostReportStatus.ACTIVE
@@ -131,22 +145,37 @@ async def list_report_matches(
 ) -> list[MatchResponse]:
     report_service = get_report_service()
     report = report_service.get_report(report_id, actor)
-    matches = get_match_repository().list_for_report(report.report_id)[:limit]
+    own_report_is_active = (
+        report.status == LostReportStatus.ACTIVE
+        if report.report_type == ReportType.LOST
+        else report.status in {FoundReportStatus.REPORTED, FoundReportStatus.IN_CUSTODY}
+    )
+    if not own_report_is_active or report.organization_id is None:
+        return []
+
     reports_repository = get_report_repository()
     responses = []
-    for match in matches:
+    for match in get_match_repository().list_for_report(report.report_id):
+        if match.match_status != MatchStatus.SUGGESTED or match.score < POSSIBLE_MATCH_THRESHOLD:
+            continue
         counterpart_id = (
             match.found_report_id
             if match.lost_report_id == report.report_id
             else match.lost_report_id
         )
         counterpart = reports_repository.get_by_id(counterpart_id)
-        public_counterpart = None
-        if counterpart and (
-            counterpart.created_by == actor.user_id
-            or counterpart.venue_id in actor.authorised_venue_ids
+        if (
+            counterpart is None
+            or counterpart.organization_id != report.organization_id
+            or counterpart.status
+            not in {
+                LostReportStatus.ACTIVE,
+                FoundReportStatus.REPORTED,
+                FoundReportStatus.IN_CUSTODY,
+            }
         ):
-            public_counterpart = report_service.public_response(counterpart)
+            continue
+        public_counterpart = report_service.public_response(counterpart)
         responses.append(
             MatchResponse(
                 match_id=match.match_id,
@@ -160,11 +189,17 @@ async def list_report_matches(
                 missing_information=list(match.missing_information),
                 matching_method=match.matching_method,
                 label=matching_label(match.score),
+                suggested_next_action=suggested_next_action(
+                    match.score,
+                    list(match.conflicting_attributes),
+                ),
                 match_status=match.match_status,
                 created_at=match.created_at,
                 counterpart_report=public_counterpart,
             )
         )
+        if len(responses) >= limit:
+            break
     return responses
 
 

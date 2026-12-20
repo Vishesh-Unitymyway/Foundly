@@ -4,12 +4,15 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FormField } from '../../components/forms/FormField'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { createReport } from '../../services/api/reports'
-import { listVenues } from '../../services/api/venues'
+import { listVerifiedOrganizations } from '../../services/api/organizations'
 import { uploadReportImage } from '../../services/api/uploads'
 import { ImageUploader } from './ImageUploader'
 
 const schema = z.object({
-  venue_id: z.string().trim().min(1, 'Choose an organization.'),
+  organization_id: z.string().trim().min(1, 'Choose a verified organization.'),
+  venue_id: z.string().trim().min(1, 'Choose a venue.'),
+  item_name: z.string().trim().min(2, 'Enter an item name.').max(160, 'Item name must be 160 characters or fewer.'),
+  item_date: z.string().optional(),
   category: z.string().trim().min(1, 'Choose a category.').max(64, 'Category must be 64 characters or fewer.'),
   public_description: z.string().trim()
     .min(10, 'Add at least 10 characters to describe the item.')
@@ -33,10 +36,13 @@ const schema = z.object({
 export function ReportForm({ reportType }) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const initialVenueId = searchParams.get('venue_id') || ''
+  const initialOrganizationId = searchParams.get('organization_id') || ''
   const [idempotencyKey] = useState(() => crypto.randomUUID())
   const [values, setValues] = useState({
-    venue_id: initialVenueId,
+    organization_id: initialOrganizationId,
+    venue_id: '',
+    item_name: '',
+    item_date: '',
     category: '',
     public_description: '',
     approximate_colour: '',
@@ -59,7 +65,7 @@ export function ReportForm({ reportType }) {
 
   useEffect(() => {
     let active = true
-    listVenues({ search: organizationSearch, limit: 100 })
+    listVerifiedOrganizations({ search: organizationSearch, limit: 100 })
       .then((response) => {
         if (active) {
           setOrganizationLookup({
@@ -85,6 +91,9 @@ export function ReportForm({ reportType }) {
   const organizationsLoading = organizationLookup.search !== organizationSearch
   const organizations = organizationsLoading ? [] : organizationLookup.items
   const organizationsError = organizationsLoading ? '' : organizationLookup.error
+  const selectedOrganization = organizations.find(
+    (organization) => organization.organization_id === values.organization_id,
+  )
 
   const update = (event) => {
     setValues((current) => ({ ...current, [event.target.name]: event.target.value }))
@@ -117,8 +126,11 @@ export function ReportForm({ reportType }) {
       }
 
       const report = await createReport({
+        organization_id: result.data.organization_id,
         venue_id: result.data.venue_id,
         report_type: reportType,
+        item_name: result.data.item_name,
+        item_date: result.data.item_date || null,
         public_description: result.data.public_description,
         category: result.data.category,
         approximate_colour: result.data.approximate_colour || null,
@@ -160,7 +172,7 @@ export function ReportForm({ reportType }) {
   return (
     <form onSubmit={submit} noValidate className="grid gap-6">
       {submitError && <ErrorState title="Unable to save report" message={submitError} />}
-      <FormField label="Find an organization" htmlFor="organization-search">
+      <FormField label="Search verified organizations" htmlFor="organization-search" hint="Only approved organizations are listed.">
         <input
           id="organization-search"
           value={organizationSearch}
@@ -170,28 +182,53 @@ export function ReportForm({ reportType }) {
         />
       </FormField>
       {organizationsError && <ErrorState title="Unable to load organizations" message={organizationsError} />}
-      <FormField label="Organization" htmlFor="venue_id" error={errors.venue_id}>
+      <FormField label="Organization" htmlFor="organization_id" error={errors.organization_id}>
         <select
-          id="venue_id"
-          name="venue_id"
-          value={values.venue_id}
-          onChange={update}
+          id="organization_id"
+          name="organization_id"
+          value={values.organization_id}
+          onChange={(event) => {
+            setValues((current) => ({
+              ...current,
+              organization_id: event.target.value,
+              venue_id: '',
+            }))
+            setErrors((current) => ({ ...current, organization_id: '', venue_id: '' }))
+          }}
           className={inputClass}
           disabled={organizationsLoading || Boolean(organizationsError)}
         >
           <option value="">
-            {organizationsLoading ? 'Loading organizations...' : 'Choose an organization'}
+            {organizationsLoading ? 'Loading organizations...' : 'Choose an approved organization'}
           </option>
           {organizations.map((organization) => (
-            <option key={organization.venue_id} value={organization.venue_id}>
-              {organization.name}
-              {organization.address ? ` — ${organization.address}` : ''}
+            <option key={organization.organization_id} value={organization.organization_id}>
+              {organization.name} · {organization.organization_type} · {organization.city}
             </option>
           ))}
         </select>
         {!organizationsLoading && !organizationsError && organizations.length === 0 && (
-          <p className="mt-2 text-sm text-slate-400">No active organizations match your search.</p>
+          <p className="mt-2 text-sm text-slate-400">No verified organizations match your search. Try another name or check back later.</p>
         )}
+      </FormField>
+      {selectedOrganization && (
+        <FormField label="Venue" htmlFor="venue_id" error={errors.venue_id} hint="Choose the physical location where the item was lost or found.">
+          <select
+            id="venue_id"
+            name="venue_id"
+            value={values.venue_id}
+            onChange={update}
+            className={inputClass}
+          >
+            <option value="">Choose a venue</option>
+            {selectedOrganization.venues.map((venue) => (
+              <option key={venue.venue_id} value={venue.venue_id}>{venue.name}</option>
+            ))}
+          </select>
+        </FormField>
+      )}
+      <FormField label="Item name" htmlFor="item_name" error={errors.item_name} hint="Use a short, recognizable name.">
+        <input id="item_name" name="item_name" value={values.item_name} onChange={update} className={inputClass} placeholder="Black leather wallet" />
       </FormField>
       <FormField label="Category" htmlFor="category" error={errors.category}>
         <select id="category" name="category" value={values.category} onChange={update} className={inputClass}>
@@ -203,8 +240,11 @@ export function ReportForm({ reportType }) {
           ))}
         </select>
       </FormField>
-      <FormField label="Public description" htmlFor="public_description" error={errors.public_description} hint="Describe visible details only.">
-        <textarea id="public_description" name="public_description" rows={5} value={values.public_description} onChange={update} className={inputClass} />
+      <FormField label={reportType === 'LOST' ? 'Date last seen' : 'Date found'} htmlFor="item_date" error={errors.item_date} hint="Use the closest date you remember; leave blank if unknown.">
+        <input id="item_date" name="item_date" type="date" value={values.item_date} onChange={update} className={inputClass} />
+      </FormField>
+      <FormField label="Public description" htmlFor="public_description" error={errors.public_description} hint="Describe visible details only. Example: A rectangular black leather wallet with a silver zipper.">
+        <textarea id="public_description" name="public_description" rows={5} value={values.public_description} onChange={update} className={inputClass} placeholder="Describe the item's visible appearance." />
       </FormField>
       <div className="grid gap-6 sm:grid-cols-2">
         <FormField label="Approximate colour" htmlFor="approximate_colour" error={errors.approximate_colour}>
@@ -217,15 +257,18 @@ export function ReportForm({ reportType }) {
       <FormField label="Distinctive features" htmlFor="distinctive_features" error={errors.distinctive_features} hint="Separate features with commas.">
         <input id="distinctive_features" name="distinctive_features" value={values.distinctive_features} onChange={update} className={inputClass} placeholder="Red keychain, silver zipper" />
       </FormField>
-      <FormField label="Approximate location" htmlFor="location_zone" error={errors.location_zone}>
-        <input id="location_zone" name="location_zone" value={values.location_zone} onChange={update} className={inputClass} placeholder="Canteen, auditorium, library" />
+      <FormField label="Specific location" htmlFor="location_zone" error={errors.location_zone} hint="Example: Library, Second Floor, Reading Area.">
+        <input id="location_zone" name="location_zone" value={values.location_zone} onChange={update} className={inputClass} placeholder="Library, Second Floor, Reading Area" />
       </FormField>
       <FormField label="Approximate time" htmlFor="time_hint" error={errors.time_hint} hint="Examples: Around 6 PM, between 3 PM and 4 PM, or unknown.">
         <input id="time_hint" name="time_hint" value={values.time_hint} onChange={update} className={inputClass} />
       </FormField>
       <FormField label="Private identifying details" htmlFor="private_attributes" error={errors.private_attributes} hint="Shown only to authorized reviewers, never in public reports or match cards.">
-        <textarea id="private_attributes" name="private_attributes" rows={3} value={values.private_attributes} onChange={update} className={inputClass} />
+        <textarea id="private_attributes" name="private_attributes" rows={3} value={values.private_attributes} onChange={update} className={inputClass} placeholder="Describe details only the actual owner would know." />
       </FormField>
+      <p className="rounded-lg border border-amber-900/70 bg-amber-950/20 p-3 text-sm text-amber-200">
+        Do not publish private ownership clues or personal information.
+      </p>
       <FormField label="Photographs" htmlFor="images" hint="Optional. Maximum 3 images, 10 MB each.">
         <ImageUploader onFilesChange={setFiles} maxFiles={3} />
       </FormField>

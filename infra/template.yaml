@@ -15,11 +15,46 @@ Parameters:
 
   WebOrigin:
     Type: String
-    Default: http://localhost:5173
+    Default: https://main.d1h6x2ar0lufg9.amplifyapp.com
 
   AdditionalWebOrigin:
     Type: String
-    Default: https://foundly-github.amplify.app,https://foundly.amplify.app
+    Default: https://main.d231r4qzom1ynt.amplifyapp.com,https://foundly-github.amplify.app,https://foundly.amplify.app
+
+  AiProvider:
+    Type: String
+    Default: fallback
+    AllowedValues: [fallback, bedrock, strands]
+    Description: Matching or report-understanding provider mode.
+
+  BedrockModelId:
+    Type: String
+    Default: ''
+    MaxLength: 256
+    Description: Optional Bedrock embedding or report-understanding model ID.
+
+  SesFromEmail:
+    Type: String
+    Description: Verified SES sender address for organization application notifications.
+    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    ConstraintDescription: Enter a valid SES sender email address.
+
+  PlatformAdminVerificationEmail:
+    Type: String
+    Description: Configured recipient for Platform Admin organization review notifications.
+    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    ConstraintDescription: Enter a valid Platform Admin notification email address.
+
+  PlatformAdminBootstrapOperatorRoleArn:
+    Type: String
+    Description: IAM role ARN allowed to run the one-time Platform Admin bootstrap utility.
+    AllowedPattern: '^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:role/.+$'
+
+  PlatformAdminBootstrapOperatorUserSub:
+    Type: String
+    Description: Cognito sub of the trusted operator who may receive the initial Platform Admin role.
+    MinLength: 1
+    MaxLength: 128
 
 Resources:
   FoundlyUserPool:
@@ -67,7 +102,7 @@ Resources:
         CorsRules:
           - AllowedOrigins: !Split [",", !Sub '${WebOrigin},${AdditionalWebOrigin}']
             AllowedMethods: [PUT]
-            AllowedHeaders: [Content-Type]
+            AllowedHeaders: ["*"]
             ExposedHeaders: [ETag]
             MaxAge: 300
       BucketEncryption:
@@ -85,6 +120,34 @@ Resources:
             Status: Enabled
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 1
+          - Id: ExpireAbandonedOrganizationDocuments
+            Status: Enabled
+            Prefix: organization-submissions/
+            TagFilters:
+              - Key: lifecycle
+                Value: staged
+            ExpirationInDays: 7
+          - Id: RetainSubmittedOrganizationDocuments
+            Status: Enabled
+            Prefix: organization-submissions/
+            TagFilters:
+              - Key: lifecycle
+                Value: submitted
+            ExpirationInDays: 2555
+          - Id: RetainApprovedOrganizationDocuments
+            Status: Enabled
+            Prefix: organization-submissions/
+            TagFilters:
+              - Key: lifecycle
+                Value: approved
+            ExpirationInDays: 2555
+          - Id: ExpireRejectedOrganizationDocuments
+            Status: Enabled
+            Prefix: organization-submissions/
+            TagFilters:
+              - Key: lifecycle
+                Value: rejected
+            ExpirationInDays: 90
 
   UsersTable:
     Type: AWS::DynamoDB::Table
@@ -104,6 +167,38 @@ Resources:
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
 
+  EmailOutboxTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${ProjectName}-${EnvironmentName}-email-outbox'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      TimeToLiveSpecification:
+        AttributeName: expires_at
+        Enabled: true
+
   VenuesTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -114,11 +209,54 @@ Resources:
           AttributeType: S
         - AttributeName: SK
           AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
       KeySchema:
         - AttributeName: PK
           KeyType: HASH
         - AttributeName: SK
           KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+  OrganizationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${ProjectName}-${EnvironmentName}-organizations'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
 
   ReportsTable:
     Type: AWS::DynamoDB::Table
@@ -206,10 +344,10 @@ Resources:
         - AttributeName: SK
           KeyType: RANGE
 
-  ClaimsTable:
+  NotificationsTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: !Sub '${ProjectName}-${EnvironmentName}-claims'
+      TableName: !Sub '${ProjectName}-${EnvironmentName}-notifications'
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: PK
@@ -221,6 +359,92 @@ Resources:
           KeyType: HASH
         - AttributeName: SK
           KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  OrganizationApplicationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${ProjectName}-${EnvironmentName}-organization-applications'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  ClaimsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${ProjectName}-${EnvironmentName}-claims'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI2PK
+          AttributeType: S
+        - AttributeName: GSI2SK
+          AttributeType: S
+        - AttributeName: GSI4PK
+          AttributeType: S
+        - AttributeName: GSI4SK
+          AttributeType: S
+        - AttributeName: GSI5PK
+          AttributeType: S
+        - AttributeName: GSI5SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI2
+          KeySchema:
+            - AttributeName: GSI2PK
+              KeyType: HASH
+            - AttributeName: GSI2SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI4
+          KeySchema:
+            - AttributeName: GSI4PK
+              KeyType: HASH
+            - AttributeName: GSI4SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: GSI5
+          KeySchema:
+            - AttributeName: GSI5PK
+              KeyType: HASH
+            - AttributeName: GSI5SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
 
   AuditEventsTable:
     Type: AWS::DynamoDB::Table
@@ -246,7 +470,11 @@ Resources:
         ThrottlingBurstLimit: 100
         ThrottlingRateLimit: 50
       CorsConfiguration:
-        AllowOrigins: !Split [",", !Sub '${WebOrigin},${AdditionalWebOrigin}']
+        AllowOrigins:
+          - https://main.d1h6x2ar0lufg9.amplifyapp.com
+          - https://main.d231r4qzom1ynt.amplifyapp.com
+          - https://foundly-github.amplify.app
+          - https://foundly.amplify.app
         AllowHeaders: [Authorization, Content-Type, Idempotency-Key]
         AllowMethods: [GET, POST, PUT, PATCH]
       Auth:
@@ -274,18 +502,26 @@ Resources:
           ENVIRONMENT: !Ref EnvironmentName
           MOCK_AUTH_ENABLED: 'false'
           DATA_BACKEND: dynamodb
-          AI_PROVIDER: fallback
+          AI_PROVIDER: !Ref AiProvider
           BEDROCK_REGION: !Ref AWS::Region
-          BEDROCK_MODEL_ID: ''
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
           CORS_ORIGINS: !Join [",", [!Ref WebOrigin, !Ref AdditionalWebOrigin]]
           COGNITO_APP_CLIENT_ID: !Ref FoundlyUserPoolClient
           COGNITO_USER_POOL_ID: !Ref FoundlyUserPool
           REPORTS_TABLE_NAME: !Ref ReportsTable
           USERS_TABLE_NAME: !Ref UsersTable
+          VENUES_TABLE_NAME: !Ref VenuesTable
           MATCHES_TABLE_NAME: !Ref MatchesTable
+          NOTIFICATIONS_TABLE_NAME: !Ref NotificationsTable
           CLAIMS_TABLE_NAME: !Ref ClaimsTable
           AUDIT_EVENTS_TABLE_NAME: !Ref AuditEventsTable
           UPLOADS_BUCKET_NAME: !Ref FoundlyUploadsBucket
+          ORGANIZATION_APPLICATIONS_TABLE_NAME: !Ref OrganizationApplicationsTable
+          ORGANIZATIONS_TABLE_NAME: !Ref OrganizationsTable
+          EMAIL_OUTBOX_TABLE_NAME: !Ref EmailOutboxTable
+          SES_FROM_EMAIL: !Ref SesFromEmail
+          PLATFORM_ADMIN_VERIFICATION_EMAIL: !Ref PlatformAdminVerificationEmail
+          FRONTEND_BASE_URL: !Ref WebOrigin
       Events:
         ApiProxy:
           Type: HttpApi
@@ -317,6 +553,14 @@ Resources:
             Method: GET
             Auth:
               Authorizer: NONE
+        VerifyOrganizationEmail:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FoundlyHttpApi
+            Path: /api/v1/organization-applications/{application_id}/verify-email
+            Method: POST
+            Auth:
+              Authorizer: NONE
       Policies:
         - Version: '2012-10-17'
           Statement:
@@ -325,21 +569,52 @@ Resources:
                 - dynamodb:GetItem
                 - dynamodb:PutItem
                 - dynamodb:UpdateItem
+                - dynamodb:ConditionCheckItem
+              Resource: !Sub '${ReportsTable.Arn}'
+            - Effect: Allow
+              Action:
                 - dynamodb:Query
-                - dynamodb:TransactWriteItems
               Resource:
-                - !Sub '${ReportsTable.Arn}'
-                - !Sub '${ReportsTable.Arn}/index/*'
+                - !Sub '${ReportsTable.Arn}/index/GSI1'
+                - !Sub '${ReportsTable.Arn}/index/GSI2'
+                - !Sub '${ReportsTable.Arn}/index/GSI3'
             - Effect: Allow
               Action:
                 - dynamodb:GetItem
                 - dynamodb:PutItem
+                - dynamodb:UpdateItem
               Resource: !Sub '${UsersTable.Arn}'
             - Effect: Allow
               Action:
                 - dynamodb:Query
                 - dynamodb:BatchWriteItem
+                - dynamodb:UpdateItem
               Resource: !Sub '${MatchesTable.Arn}'
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:Query
+                - dynamodb:DeleteItem
+                - dynamodb:ConditionCheckItem
+              Resource: !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ProjectName}-${EnvironmentName}-claims'
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource:
+                - !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ProjectName}-${EnvironmentName}-claims/index/GSI2'
+                - !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ProjectName}-${EnvironmentName}-claims/index/GSI4'
+                - !Sub 'arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ProjectName}-${EnvironmentName}-claims/index/GSI5'
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+              Resource: !Sub '${VenuesTable.Arn}'
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !Sub '${VenuesTable.Arn}/index/GSI1'
             - Effect: Allow
               Action:
                 - dynamodb:PutItem
@@ -347,9 +622,55 @@ Resources:
               Resource: !Sub '${AuditEventsTable.Arn}'
             - Effect: Allow
               Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+                - dynamodb:Query
+              Resource: !Sub '${NotificationsTable.Arn}'
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !Sub '${OrganizationApplicationsTable.Arn}'
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !Sub '${OrganizationApplicationsTable.Arn}/index/GSI1'
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+              Resource: !Sub '${OrganizationsTable.Arn}'
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !Sub '${OrganizationsTable.Arn}/index/GSI1'
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:UpdateItem
+              Resource: !Sub '${EmailOutboxTable.Arn}'
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !Sub '${EmailOutboxTable.Arn}/index/GSI1'
+            - Effect: Allow
+              Action:
                 - s3:PutObject
                 - s3:GetObject
               Resource: !Sub '${FoundlyUploadsBucket.Arn}/users/*'
+            - Effect: Allow
+              Action:
+                - s3:PutObject
+                - s3:GetObject
+                - s3:PutObjectTagging
+              Resource: !Sub '${FoundlyUploadsBucket.Arn}/organization-submissions/*'
+            - Effect: Allow
+              Action:
+                - ses:SendEmail
+              Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${SesFromEmail}'
             - Effect: Allow
               Action:
                 - bedrock:InvokeModel
@@ -357,6 +678,47 @@ Resources:
               Resource:
                 - !Sub 'arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.nova-lite-v1:0'
                 - !Sub 'arn:aws:bedrock:${AWS::Region}::foundation-model/amazon.titan-embed-text-v2:0'
+
+  FoundlyEmailNotificationWorkerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${EnvironmentName}-email-worker'
+      CodeUri: ../backend
+      Handler: app.notification_worker.handler
+      Runtime: python3.12
+      Architectures: [arm64]
+      Timeout: 60
+      MemorySize: 256
+      Environment:
+        Variables:
+          ENVIRONMENT: !Ref EnvironmentName
+          DATA_BACKEND: dynamodb
+          EMAIL_OUTBOX_TABLE_NAME: !Ref EmailOutboxTable
+          AUDIT_EVENTS_TABLE_NAME: !Ref AuditEventsTable
+          SES_FROM_EMAIL: !Ref SesFromEmail
+      Events:
+        RetryPendingNotifications:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 minute)
+            Enabled: true
+      Policies:
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:UpdateItem
+              Resource:
+                - !Sub '${EmailOutboxTable.Arn}'
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !Sub '${EmailOutboxTable.Arn}/index/GSI1'
+            - Effect: Allow
+              Action:
+                - ses:SendEmail
+              Resource: !Sub 'arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${SesFromEmail}'
 
 Outputs:
   ApiUrl:

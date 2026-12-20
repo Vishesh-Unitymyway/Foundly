@@ -20,6 +20,12 @@ export function OrganizationsPage() {
         <p className="mt-2 text-slate-400">
           Choose where you lost or found an item. You do not need to be a member of that organization.
         </p>
+        <Link
+          to="/organizations/apply"
+          className="mt-5 inline-flex rounded-lg border border-cyan-700 px-4 py-2 text-sm font-semibold text-cyan-200"
+        >
+          Register an organization
+        </Link>
         <label htmlFor="organization-search" className="mt-8 block text-sm font-medium">
           Search organizations
         </label>

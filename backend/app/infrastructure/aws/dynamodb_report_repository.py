@@ -128,22 +128,17 @@ class DynamoDbReportRepository:
         report_type: str,
     ) -> list[Report]:
         report_type = str(report_type)
-        if report_type.endswith("Found") or report_type == "FOUND":
-            status_keys = ("FOUND#REPORTED", "FOUND#IN_CUSTODY")
-        else:
-            status_keys = ("LOST#ACTIVE",)
-
-        reports: list[Report] = []
-        for status_key in status_keys:
-            items = self._query_all(
-                IndexName="GSI2",
-                KeyConditionExpression=Key("GSI2PK").eq(status_key),
-            )
-            for item in items:
-                report = self._deserialize(item)
-                if report.venue_id == venue_id:
-                    reports.append(report)
-        return reports
+        items = self._query_all(
+            IndexName="GSI1",
+            KeyConditionExpression=Key("GSI1PK").eq(venue_id),
+            ScanIndexForward=False,
+        )
+        return [
+            report
+            for item in items
+            if (report := self._deserialize(item)).report_type.value == report_type
+            and self._is_active(report)
+        ]
 
     def update(self, report: Report) -> Report:
         item = self._serialize(report)
@@ -186,11 +181,13 @@ class DynamoDbReportRepository:
 
     @staticmethod
     def _serialize(report: Report) -> dict[str, Any]:
-        return {
+        item = {
             "report_id": report.report_id,
+            "organization_id": report.organization_id,
             "venue_id": report.venue_id,
             "report_type": str(report.report_type),
             "status": str(report.status),
+            "item_name": report.item_name,
             "public_description": report.public_description,
             "category": report.normalised_attributes.category,
             "canonical_description_en": report.normalised_attributes.canonical_description_en,
@@ -207,6 +204,9 @@ class DynamoDbReportRepository:
             "created_at": report.created_at.isoformat(),
             "updated_at": report.updated_at.isoformat(),
         }
+        if report.item_date is not None:
+            item["item_date"] = report.item_date.isoformat()
+        return item
 
     @staticmethod
     def _deserialize(item: dict[str, Any]) -> Report:
@@ -226,12 +226,15 @@ class DynamoDbReportRepository:
             location_hint=item.get("location_zone"),
             uncertainties=tuple(item.get("uncertainties", [])),
         )
-        from datetime import datetime
+        from datetime import date, datetime
 
         return Report(
             report_id=item["report_id"],
             venue_id=item["venue_id"],
+            organization_id=item.get("organization_id"),
             report_type=report_type,
+            item_name=item.get("item_name"),
+            item_date=date.fromisoformat(item["item_date"]) if item.get("item_date") else None,
             public_description=item["public_description"],
             normalised_attributes=normalised,
             private_attributes=dict(item.get("private_attributes", {})),
@@ -244,3 +247,9 @@ class DynamoDbReportRepository:
             created_at=datetime.fromisoformat(item["created_at"]),
             updated_at=datetime.fromisoformat(item["updated_at"]),
         )
+
+    @staticmethod
+    def _is_active(report: Report) -> bool:
+        if report.report_type == ReportType.LOST:
+            return report.status == LostReportStatus.ACTIVE
+        return report.status in {FoundReportStatus.REPORTED, FoundReportStatus.IN_CUSTODY}

@@ -36,6 +36,7 @@ def test_authorisation_comes_from_the_server_profile_not_jwt_attributes(monkeypa
                         "claims": {
                             "sub": "cognito-user-1",
                             "email": "member@example.com",
+                            "email_verified": "true",
                             "name": "Campus Member",
                             "custom:application_role": "MEMBER",
                             "custom:authorised_venue_ids": "campus-main,campus-west",
@@ -51,3 +52,8 @@ def test_authorisation_comes_from_the_server_profile_not_jwt_attributes(monkeypa
     assert user.user_id == "cognito-user-1"
     assert user.application_role == ApplicationRole.MEMBER
     assert user.authorised_venue_ids == frozenset({"campus-main"})
+    assert user.email_verified
+
+    scope["aws.event"]["requestContext"]["authorizer"]["jwt"]["claims"]["email_verified"] = "false"
+    unverified = get_current_user(Request(scope))
+    assert not unverified.email_verified

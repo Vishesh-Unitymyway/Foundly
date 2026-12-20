@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from app.domain.enums import FoundReportStatus, LostReportStatus, ReportType
 
@@ -25,6 +25,9 @@ class Report:
     private_attributes: dict[str, str]
     created_by: str
     status: LostReportStatus | FoundReportStatus
+    organization_id: str | None = None
+    item_name: str | None = None
+    item_date: date | None = None
     location_zone: str | None = None
     reported_time_range: dict[str, str] | None = None
     image_object_keys: tuple[str, ...] = ()

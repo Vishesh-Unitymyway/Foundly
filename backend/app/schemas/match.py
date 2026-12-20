@@ -18,6 +18,7 @@ class MatchResponse(BaseModel):
     missing_information: list[str]
     matching_method: str
     label: str
+    suggested_next_action: str
     match_status: MatchStatus
     created_at: datetime
     counterpart_report: ReportResponse | None = None

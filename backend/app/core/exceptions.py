@@ -26,10 +26,34 @@ class ReportAccessDeniedError(FoundlyError):
     status_code = 403
 
 
+class VenueNotFoundError(FoundlyError):
+    code = "ORGANIZATION_NOT_FOUND"
+    message = "The selected organization is not available."
+    status_code = 404
+
+
+class OrganizationNotFoundError(FoundlyError):
+    code = "ORGANIZATION_NOT_FOUND"
+    message = "Please select an active, verified organization."
+    status_code = 404
+
+
 class DuplicateReportError(FoundlyError):
     code = "DUPLICATE_REPORT"
     message = "A report with this idempotency key already exists."
     status_code = 409
+
+
+class MatchConflictError(FoundlyError):
+    code = "MATCH_CONFLICT"
+    message = "This potential match has already changed status."
+    status_code = 409
+
+
+class NotificationNotFoundError(FoundlyError):
+    code = "NOTIFICATION_NOT_FOUND"
+    message = "The notification was not found for this account."
+    status_code = 404
 
 
 class AuthenticationRequiredError(FoundlyError):
@@ -78,3 +102,39 @@ class HandoverLimitError(FoundlyError):
     code = "HANDOVER_ATTEMPT_LIMIT"
     message = "The handover attempt limit has been reached."
     status_code = 429
+
+
+class OrganizationEmailVerificationRequiredError(FoundlyError):
+    code = "ORGANIZATION_EMAIL_VERIFICATION_REQUIRED"
+    message = "Sign in with a verified organization email before applying."
+    status_code = 403
+
+
+class OrganizationApplicationConflictError(FoundlyError):
+    code = "ORGANIZATION_APPLICATION_CONFLICT"
+    message = "This application has expired or its status has changed."
+    status_code = 409
+
+
+class OrganizationApplicationNotFoundError(FoundlyError):
+    code = "ORGANIZATION_APPLICATION_NOT_FOUND"
+    message = "The organization application was not found."
+    status_code = 404
+
+
+class OrganizationApplicationAccessDeniedError(FoundlyError):
+    code = "ORGANIZATION_APPLICATION_ACCESS_DENIED"
+    message = "You do not have permission to access this organization application."
+    status_code = 403
+
+
+class PlatformAdminAccessRequiredError(FoundlyError):
+    code = "PLATFORM_ADMIN_ACCESS_REQUIRED"
+    message = "Platform administrator access is required."
+    status_code = 403
+
+
+class OrganizationEmailDeliveryError(FoundlyError):
+    code = "ORGANIZATION_EMAIL_DELIVERY_FAILED"
+    message = "The application was saved, but its email notification could not be sent."
+    status_code = 503

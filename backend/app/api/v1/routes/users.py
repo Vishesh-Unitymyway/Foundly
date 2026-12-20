@@ -15,4 +15,5 @@ async def get_my_profile(actor: User = Depends(get_current_user)) -> UserProfile
         display_name=actor.display_name,
         application_role=actor.application_role,
         authorised_venue_ids=sorted(actor.authorised_venue_ids),
+        authorised_organization_ids=sorted(actor.authorised_organization_ids),
     )

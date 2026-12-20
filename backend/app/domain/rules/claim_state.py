@@ -15,8 +15,10 @@ CLAIM_TRANSITIONS: dict[ClaimStatus, frozenset[ClaimStatus]] = {
             ClaimStatus.APPROVED,
             ClaimStatus.REJECTED,
             ClaimStatus.DISPUTED,
+            ClaimStatus.NEEDS_INFORMATION,
         }
     ),
+    ClaimStatus.NEEDS_INFORMATION: frozenset({ClaimStatus.UNDER_REVIEW, ClaimStatus.WITHDRAWN}),
     ClaimStatus.APPROVED: frozenset(),
     ClaimStatus.REJECTED: frozenset(),
     ClaimStatus.WITHDRAWN: frozenset(),

@@ -6,12 +6,14 @@ from app.domain.entities.report import Report
 
 @dataclass(frozen=True, slots=True)
 class MatchingWeights:
-    semantic: float = 0.40
+    semantic: float = 0.30
     category: float = 0.15
-    colour: float = 0.15
-    distinctive: float = 0.15
-    time: float = 0.075
-    location: float = 0.075
+    name: float = 0.15
+    colour: float = 0.10
+    brand: float = 0.10
+    distinctive: float = 0.10
+    time: float = 0.05
+    location: float = 0.05
 
 
 CATEGORY_SYNONYMS = {
@@ -86,6 +88,14 @@ def score_reports(
 
     category = _category_score(source.category, candidate.category)
     signals["category"] = (category if category >= 0 else None, weights.category)
+    name_score = None
+    if source.item_name and candidate.item_name:
+        name_score = SequenceMatcher(
+            None,
+            source.item_name.casefold(),
+            candidate.item_name.casefold(),
+        ).ratio()
+    signals["name"] = (name_score, weights.name)
     signals["colour"] = (
         _colour_score(
             source.normalised_attributes.approximate_colour,
@@ -93,6 +103,15 @@ def score_reports(
         ),
         weights.colour,
     )
+    brand_score = None
+    if source.normalised_attributes.brand and candidate.normalised_attributes.brand:
+        brand_score = (
+            1.0
+            if source.normalised_attributes.brand.casefold()
+            == candidate.normalised_attributes.brand.casefold()
+            else 0.0
+        )
+    signals["brand"] = (brand_score, weights.brand)
 
     feature_score, reasons, conflicts, missing = _feature_score(
         source.normalised_attributes.distinctive_features,
@@ -114,7 +133,14 @@ def score_reports(
     signals["location"] = (location_score, weights.location)
 
     time_score = None
-    if source.reported_time_range and candidate.reported_time_range:
+    if source.item_date and candidate.item_date:
+        lost = source if source.report_type.value == "LOST" else candidate
+        found = candidate if source.report_type.value == "LOST" else source
+        day_delta = (found.item_date - lost.item_date).days
+        time_score = max(0.0, 1.0 - day_delta / 30) if day_delta >= 0 else 0.0
+        if day_delta < 0:
+            conflicts = (*conflicts, "reported dates are out of sequence")
+    elif source.reported_time_range and candidate.reported_time_range:
         time_score = 1.0 if source.reported_time_range == candidate.reported_time_range else 0.5
     signals["time"] = (time_score, weights.time)
 
@@ -133,9 +159,22 @@ def score_reports(
         matching_reasons.append("compatible category")
     if breakdown["colour"] == 1.0:
         matching_reasons.append("matching colour")
+    if breakdown["name"] >= 0.8:
+        matching_reasons.append("similar item name")
+    if breakdown["brand"] == 1.0:
+        matching_reasons.append("matching brand or model")
     if breakdown["distinctive"] > 0:
         matching_reasons.append("matching distinctive attributes")
     if location_score == 1.0:
         matching_reasons.append("matching location")
+    if (
+        source.normalised_attributes.approximate_colour
+        and candidate.normalised_attributes.approximate_colour
+    ):
+        if breakdown["colour"] == 0.0:
+            conflicts = [*conflicts, "reported colours differ"]
+    if source.normalised_attributes.brand and candidate.normalised_attributes.brand:
+        if breakdown["brand"] == 0.0:
+            conflicts = [*conflicts, "reported brands differ"]
 
     return score, breakdown, matching_reasons, list(conflicts), list(missing)

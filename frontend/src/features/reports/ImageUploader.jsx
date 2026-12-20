@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-export function ImageUploader({ onFilesChange, maxFiles = 3 }) {
+export function ImageUploader({ onFilesChange, maxFiles = 3, inputId = 'images' }) {
   const [previews, setPreviews] = useState([])
   const [error, setError] = useState('')
   const [expandedPreview, setExpandedPreview] = useState(null)
@@ -33,7 +33,7 @@ export function ImageUploader({ onFilesChange, maxFiles = 3 }) {
   return (
     <div>
       <input
-        id="images"
+        id={inputId}
         type="file"
         accept="image/jpeg,image/png,image/gif,image/webp"
         multiple

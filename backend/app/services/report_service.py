@@ -3,12 +3,20 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from app.ai.report_understanding_service import ReportUnderstandingService
-from app.core.exceptions import ReportAccessDeniedError, ReportNotFoundError
+from app.core.exceptions import (
+    OrganizationNotFoundError,
+    ReportAccessDeniedError,
+    ReportNotFoundError,
+    VenueNotFoundError,
+)
 from app.domain.entities.report import NormalisedAttributes, Report
 from app.domain.entities.user import User
-from app.domain.enums import FoundReportStatus, LostReportStatus, ReportType
+from app.domain.enums import FoundReportStatus, LostReportStatus, OrganizationStatus, ReportType
 from app.domain.rules.report_state import transition_report_status
+from app.repositories.interfaces.organization_repository import OrganizationRepository
 from app.repositories.interfaces.report_repository import ReportRepository
+from app.repositories.interfaces.venue_repository import VenueRepository
+from app.repositories.local.in_memory_venue_repository import InMemoryVenueRepository
 from app.schemas.report import CreateReportRequest, ReportResponse
 
 
@@ -17,9 +25,13 @@ class ReportService:
         self,
         repository: ReportRepository,
         understanding_service: ReportUnderstandingService | None = None,
+        venue_repository: VenueRepository | None = None,
+        organization_repository: OrganizationRepository | None = None,
     ) -> None:
         self._repository = repository
         self._understanding_service = understanding_service or ReportUnderstandingService()
+        self._venues = venue_repository or InMemoryVenueRepository()
+        self._organizations = organization_repository
 
     def create_report(
         self,
@@ -27,8 +39,18 @@ class ReportService:
         actor: User,
         idempotency_key: str | None = None,
     ) -> Report:
-        if request.venue_id not in actor.authorised_venue_ids:
-            raise ReportAccessDeniedError
+        if self._organizations is None:
+            raise RuntimeError("Organization repository is required to create reports")
+        organization = self._organizations.get_by_id(request.organization_id)
+        if organization is None or organization.status != OrganizationStatus.VERIFIED:
+            raise OrganizationNotFoundError
+        venue = self._venues.get_by_id(request.venue_id)
+        if (
+            venue is None
+            or not venue.is_active
+            or venue.organization_id != organization.organization_id
+        ):
+            raise VenueNotFoundError
 
         understood = self._understanding_service.understand(request.public_description)
         understood_category = understood.category.strip().lower()
@@ -60,7 +82,10 @@ class ReportService:
         report = Report(
             report_id=str(uuid4()),
             venue_id=request.venue_id,
+            organization_id=organization.organization_id,
             report_type=request.report_type,
+            item_name=request.item_name.strip(),
+            item_date=request.item_date,
             public_description=request.public_description.strip(),
             normalised_attributes=normalised,
             private_attributes=dict(request.private_attributes),
@@ -76,7 +101,15 @@ class ReportService:
         report = self._repository.get_by_id(report_id)
         if report is None:
             raise ReportNotFoundError
-        if report.created_by != actor.user_id and report.venue_id not in actor.authorised_venue_ids:
+        owns_report_in_organization = any(
+            own_report.organization_id == report.organization_id
+            for own_report in self._repository.list_by_user(actor.user_id)
+        )
+        if (
+            report.created_by != actor.user_id
+            and report.venue_id not in actor.authorised_venue_ids
+            and not owns_report_in_organization
+        ):
             raise ReportAccessDeniedError
         return report
 
@@ -102,9 +135,12 @@ class ReportService:
         normalised = report.normalised_attributes
         return ReportResponse(
             report_id=report.report_id,
+            organization_id=report.organization_id,
             venue_id=report.venue_id,
             report_type=report.report_type,
             status=report.status,
+            item_name=report.item_name or report.category,
+            item_date=report.item_date,
             category=normalised.category,
             public_description=report.public_description,
             approximate_colour=normalised.approximate_colour,

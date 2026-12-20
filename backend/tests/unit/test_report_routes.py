@@ -7,13 +7,19 @@ from app.api.v1.container import (
     get_candidate_service,
     get_claim_repository,
     get_handover_service,
+    get_match_notification_service,
     get_match_repository,
+    get_notification_repository,
+    get_organization_application_repository,
+    get_organization_repository,
     get_report_repository,
     get_report_service,
     get_upload_repository,
     get_upload_service,
+    get_venue_repository,
 )
 from app.core.config import get_settings
+from app.domain.entities.venue import Venue
 from app.main import app
 
 HEADERS = {
@@ -35,6 +41,11 @@ def setup_function() -> None:
     get_claim_repository.cache_clear()
     get_audit_repository.cache_clear()
     get_handover_service.cache_clear()
+    get_venue_repository.cache_clear()
+    get_organization_repository.cache_clear()
+    get_organization_application_repository.cache_clear()
+    get_notification_repository.cache_clear()
+    get_match_notification_service.cache_clear()
 
 
 def create_lost_report(client: TestClient) -> dict:
@@ -43,7 +54,9 @@ def create_lost_report(client: TestClient) -> dict:
         headers={**HEADERS, "Idempotency-Key": "lost-report-test"},
         json={
             "venue_id": "campus-main",
+            "organization_id": "demo-parul-university",
             "report_type": "LOST",
+            "item_name": "Black backpack",
             "public_description": "A black backpack with a red keychain",
             "category": "backpack",
             "approximate_colour": "black",
@@ -67,13 +80,130 @@ def test_create_and_list_lost_report() -> None:
     assert listed.json()["items"][0]["report_id"] == created["report_id"]
 
 
+def test_active_organizations_are_publicly_discoverable() -> None:
+    response = TestClient(app).get("/api/v1/venues")
+
+    assert response.status_code == 200
+    assert response.json()["items"][0]["venue_id"] == "campus-main"
+    assert response.json()["items"][0]["name"] == "Main Campus"
+
+
+def test_report_organization_directory_contains_only_verified_organizations() -> None:
+    response = TestClient(app).get("/api/v1/organizations")
+
+    assert response.status_code == 200
+    organizations = response.json()["items"]
+    assert [item["organization_id"] for item in organizations] == ["demo-parul-university"]
+    assert organizations[0]["name"] == "Parul University — DEMO"
+    assert organizations[0]["venues"][0]["venue_id"] == "campus-main"
+
+
+def test_report_rejects_an_organization_not_in_the_active_directory() -> None:
+    response = TestClient(app).post(
+        "/api/v1/reports",
+        headers=HEADERS,
+        json={
+            "organization_id": "unknown-org",
+            "venue_id": "unregistered-venue",
+            "report_type": "LOST",
+            "item_name": "Green laptop bag",
+            "public_description": "A black backpack with a red keychain",
+            "category": "backpack",
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "ORGANIZATION_NOT_FOUND"
+
+
+def test_report_rejects_venue_from_a_different_organization() -> None:
+    get_venue_repository().save(
+        Venue(venue_id="unrelated-venue", name="Unrelated", organization_id="org-other")
+    )
+    response = TestClient(app).post(
+        "/api/v1/reports",
+        headers=HEADERS,
+        json={
+            "organization_id": "demo-parul-university",
+            "venue_id": "unrelated-venue",
+            "report_type": "LOST",
+            "item_name": "Black wallet",
+            "public_description": "A black leather wallet with a silver zipper",
+            "category": "wallet",
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "ORGANIZATION_NOT_FOUND"
+
+
+def test_organization_dashboard_lists_only_assigned_organization_reports() -> None:
+    client = TestClient(app)
+    own_report = create_lost_report(client)
+    get_venue_repository().save(
+        Venue(
+            venue_id="other-org",
+            name="Other Organization",
+            organization_id="demo-parul-university",
+        )
+    )
+    other_report = client.post(
+        "/api/v1/reports",
+        headers={**HEADERS, "Idempotency-Key": "other-org-report"},
+        json={
+            "organization_id": "demo-parul-university",
+            "venue_id": "other-org",
+            "report_type": "FOUND",
+            "item_name": "Blue bottle",
+            "public_description": "A blue water bottle with a silver cap",
+            "category": "bottle",
+            "private_attributes": {"hidden_mark": "PRIVATE-OTHER"},
+        },
+    )
+    assert other_report.status_code == 201
+
+    response = client.get(
+        "/api/v1/admin/reports?venue_id=other-org",
+        headers={**HEADERS, "X-Demo-User-Role": "ORGANIZATION_ADMIN"},
+    )
+
+    assert response.status_code == 200
+    assert [report["report_id"] for report in response.json()] == [own_report["report_id"]]
+    assert "private_attributes" not in response.json()[0]
+    assert "PRIVATE-OTHER" not in response.text
+
+
+def test_member_cannot_list_organization_dashboard_reports() -> None:
+    response = TestClient(app).get("/api/v1/admin/reports", headers=HEADERS)
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "ADMIN_ACCESS_REQUIRED"
+
+
+def test_member_cannot_fetch_another_users_report_by_changing_its_id() -> None:
+    client = TestClient(app)
+    report = create_lost_report(client)
+    response = client.get(
+        f"/api/v1/reports/{report['report_id']}",
+        headers={
+            "X-Demo-User-Id": "different-user",
+            "X-Demo-User-Email": "different@example.com",
+        },
+    )
+
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "REPORT_ACCESS_DENIED"
+
+
 def test_report_requires_authenticated_demo_session() -> None:
     client = TestClient(app)
     response = client.post(
         "/api/v1/reports",
         json={
+            "organization_id": "demo-parul-university",
             "venue_id": "campus-main",
             "report_type": "LOST",
+            "item_name": "Black backpack",
             "public_description": "A black backpack with a red keychain",
             "category": "backpack",
         },
@@ -89,7 +219,9 @@ def test_report_rejects_whitespace_only_description() -> None:
         headers=HEADERS,
         json={
             "venue_id": "campus-main",
+            "organization_id": "demo-parul-university",
             "report_type": "LOST",
+            "item_name": "Backpack",
             "public_description": "          ",
             "category": "backpack",
         },
@@ -106,7 +238,7 @@ def test_current_user_profile_is_returned_from_authenticated_identity() -> None:
     assert response.status_code == 200
     assert response.json()["user_id"] == "demo-member"
     assert response.json()["application_role"] == "MEMBER"
-    assert response.json()["authorised_venue_ids"] == ["campus-main"]
+    assert response.json()["authorised_venue_ids"] == []
 
 
 def test_admin_cannot_read_audit_events_for_another_venue() -> None:
@@ -193,8 +325,10 @@ def test_local_upload_accepts_png_then_allows_report_reference() -> None:
         "/api/v1/reports",
         headers={**HEADERS, "Idempotency-Key": "image-report-test"},
         json={
+            "organization_id": "demo-parul-university",
             "venue_id": "campus-main",
             "report_type": "FOUND",
+            "item_name": "Blue backpack",
             "public_description": "A blue backpack found near the library",
             "category": "backpack",
             "image_object_keys": [object_key],
@@ -210,8 +344,10 @@ def test_claim_rejects_evidence_uploaded_by_another_user() -> None:
         "/api/v1/reports",
         headers=HEADERS,
         json={
+            "organization_id": "demo-parul-university",
             "venue_id": "campus-main",
             "report_type": "FOUND",
+            "item_name": "Blue backpack",
             "public_description": "A blue backpack found near the library",
             "category": "backpack",
         },
@@ -237,7 +373,10 @@ def test_claim_rejects_evidence_uploaded_by_another_user() -> None:
             "X-Demo-User-Id": "other-member",
             "X-Demo-User-Email": "other@example.com",
         },
-        json={"supporting_evidence_keys": [presigned["object_key"]]},
+        json={
+            "lost_report_id": "lost-report-not-used",
+            "supporting_evidence_keys": [presigned["object_key"]],
+        },
     )
 
     assert response.status_code == 403
@@ -251,8 +390,10 @@ def test_matches_are_generated_between_lost_and_found_reports() -> None:
         "/api/v1/reports",
         headers={**HEADERS, "Idempotency-Key": "found-match-test"},
         json={
+            "organization_id": "demo-parul-university",
             "venue_id": "campus-main",
             "report_type": "FOUND",
+            "item_name": "Black backpack",
             "public_description": "Found a black backpack with a red keychain",
             "category": "backpack",
             "approximate_colour": "black",
@@ -269,7 +410,7 @@ def test_matches_are_generated_between_lost_and_found_reports() -> None:
     assert matches.status_code == 200
     assert len(matches.json()) == 1
     assert matches.json()[0]["found_report_id"] == found.json()["report_id"]
-    assert matches.json()[0]["matching_method"] == "deterministic_embedding_fallback"
+    assert matches.json()[0]["matching_method"] == "deterministic_hybrid_fallback"
 
 
 def test_lost_owner_sees_later_found_match_and_both_users_get_notifications() -> None:
@@ -286,8 +427,10 @@ def test_lost_owner_sees_later_found_match_and_both_users_get_notifications() ->
         "/api/v1/reports",
         headers=lost_owner,
         json={
+            "organization_id": "demo-parul-university",
             "venue_id": "campus-main",
             "report_type": "LOST",
+            "item_name": "Black backpack",
             "public_description": "Black backpack with a red keychain and silver zipper",
             "category": "backpack",
             "approximate_colour": "black",
@@ -299,8 +442,10 @@ def test_lost_owner_sees_later_found_match_and_both_users_get_notifications() ->
         "/api/v1/reports",
         headers=found_owner,
         json={
+            "organization_id": "demo-parul-university",
             "venue_id": "campus-main",
             "report_type": "FOUND",
+            "item_name": "Black backpack",
             "public_description": "Found a black backpack with red keychain and silver zipper",
             "category": "backpack",
             "approximate_colour": "black",
@@ -349,8 +494,10 @@ def test_realistic_lost_to_returned_handover_flow() -> None:
         "/api/v1/reports",
         headers=lost_owner,
         json={
+            "organization_id": "demo-parul-university",
             "venue_id": "campus-main",
             "report_type": "LOST",
+            "item_name": "Navy laptop sleeve",
             "public_description": "Navy laptop sleeve with two small yellow stickers",
             "category": "laptop",
             "approximate_colour": "navy",
@@ -362,8 +509,10 @@ def test_realistic_lost_to_returned_handover_flow() -> None:
         "/api/v1/reports",
         headers=found_owner,
         json={
+            "organization_id": "demo-parul-university",
             "venue_id": "campus-main",
             "report_type": "FOUND",
+            "item_name": "Navy laptop sleeve",
             "public_description": "Found a navy laptop sleeve with two yellow stickers",
             "category": "laptop",
             "approximate_colour": "navy",
@@ -381,7 +530,10 @@ def test_realistic_lost_to_returned_handover_flow() -> None:
     claim = client.post(
         f"/api/v1/found-reports/{found['report_id']}/claims",
         headers=lost_owner,
-        json={"answers": {"inside_label": "VJ-042"}},
+        json={
+            "lost_report_id": lost["report_id"],
+            "answers": {"inside_label": "VJ-042"},
+        },
     )
     assert claim.status_code == 200
     staff_claims = client.get("/api/v1/admin/claims", headers=venue_admin)
@@ -412,7 +564,7 @@ def test_realistic_lost_to_returned_handover_flow() -> None:
     )
     returned_report = client.get(
         f"/api/v1/reports/{found['report_id']}",
-        headers=lost_owner,
+        headers=found_owner,
     )
 
     assert custody.status_code == 200

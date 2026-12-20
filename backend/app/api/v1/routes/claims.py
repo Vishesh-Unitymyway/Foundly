@@ -10,7 +10,7 @@ from app.api.v1.dependencies import get_current_user
 from app.core.config import get_settings
 from app.core.exceptions import ClaimNotFoundError, ReportAccessDeniedError
 from app.domain.entities.user import User
-from app.schemas.claim import ClaimResponse, CreateClaimRequest
+from app.schemas.claim import ClaimResponse, CreateClaimRequest, UpdateClaimRequest
 
 router = APIRouter(tags=["claims"])
 
@@ -19,6 +19,7 @@ def claim_response(claim) -> ClaimResponse:
     return ClaimResponse(
         claim_id=claim.claim_id,
         found_report_id=claim.found_report_id,
+        lost_report_id=claim.lost_report_id,
         claimant_user_id=claim.claimant_user_id,
         claim_status=claim.claim_status,
         responses_to_private_questions=claim.responses_to_private_questions,
@@ -53,6 +54,7 @@ async def submit_claim(
         request.answers,
         request.supporting_evidence_keys,
         actor,
+        request.lost_report_id,
     )
     return claim_response(claim)
 
@@ -76,4 +78,31 @@ async def get_claim(
         raise ClaimNotFoundError
     if claim.claimant_user_id != actor.user_id:
         raise ReportAccessDeniedError
+    return claim_response(claim)
+
+
+@router.put("/claims/{claim_id}", response_model=ClaimResponse)
+async def resubmit_claim(
+    claim_id: str,
+    request: UpdateClaimRequest,
+    actor: User = Depends(get_current_user),
+) -> ClaimResponse:
+    settings = get_settings()
+    if settings.environment == "local":
+        get_upload_service().require_completed_uploads(
+            request.supporting_evidence_keys,
+            actor,
+        )
+    else:
+        for object_key in request.supporting_evidence_keys:
+            get_s3_upload_repository().validate_completed_upload(
+                object_key,
+                actor.user_id,
+            )
+    claim = get_handover_service().resubmit_claim(
+        claim_id,
+        request.answers,
+        request.supporting_evidence_keys,
+        actor,
+    )
     return claim_response(claim)

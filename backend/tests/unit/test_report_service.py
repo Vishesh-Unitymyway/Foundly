@@ -1,9 +1,13 @@
 import pytest
 
-from app.core.exceptions import ReportAccessDeniedError
+from app.core.exceptions import OrganizationNotFoundError
+from app.domain.entities.organization import Organization
 from app.domain.entities.user import User
-from app.domain.enums import ApplicationRole, LostReportStatus, ReportType
+from app.domain.entities.venue import Venue
+from app.domain.enums import ApplicationRole, LostReportStatus, OrganizationStatus, ReportType
+from app.repositories.local.in_memory_organization_repository import InMemoryOrganizationRepository
 from app.repositories.local.in_memory_report_repository import InMemoryReportRepository
+from app.repositories.local.in_memory_venue_repository import InMemoryVenueRepository
 from app.schemas.report import CreateReportRequest
 from app.services.report_service import ReportService
 
@@ -18,12 +22,50 @@ def member(actor_venues: frozenset[str] = frozenset({"campus-main"})) -> User:
     )
 
 
+def build_service(repository=None, venues=None, organization_id="demo-org"):
+    report_repository = repository or InMemoryReportRepository()
+    venue_repository = venues or InMemoryVenueRepository()
+    if organization_id == "demo-org":
+        organization = Organization(
+            organization_id=organization_id,
+            name="Demo University",
+            organization_type="UNIVERSITY",
+            official_email="demo@example.com",
+            representative_user_id="representative",
+            representative_name="Demo Representative",
+            designation="Coordinator",
+            contact_phone="+1-202-555-0101",
+            address="100 Demo Avenue",
+            city="Example City",
+            state="Test State",
+            website=None,
+            description="Fictional test organization",
+            status=OrganizationStatus.VERIFIED,
+        )
+        venue_repository.save(
+            Venue(
+                venue_id="campus-main",
+                name="Main Campus",
+                organization_type="UNIVERSITY",
+                organization_id=organization_id,
+            )
+        )
+    organization_repository = InMemoryOrganizationRepository({organization_id: organization})
+    return ReportService(
+        report_repository,
+        venue_repository=venue_repository,
+        organization_repository=organization_repository,
+    )
+
+
 def test_create_lost_report_normalises_public_fields() -> None:
-    service = ReportService(InMemoryReportRepository())
+    service = build_service()
     report = service.create_report(
         CreateReportRequest(
+            organization_id="demo-org",
             venue_id="campus-main",
             report_type=ReportType.LOST,
+            item_name="Black backpack",
             public_description="  A black backpack with a red keychain  ",
             category=" BACKPACK ",
             approximate_colour=" Black ",
@@ -39,27 +81,58 @@ def test_create_lost_report_normalises_public_fields() -> None:
     assert report.created_by == "member-1"
 
 
-def test_venue_outside_actor_scope_is_rejected() -> None:
-    service = ReportService(InMemoryReportRepository())
+def test_member_can_report_at_an_active_organization_without_membership() -> None:
+    actor = member(frozenset())
+    repository = InMemoryVenueRepository()
+    repository.save(
+        Venue(
+            venue_id="campus-west",
+            name="West Campus",
+            organization_type="UNIVERSITY",
+            organization_id="demo-org",
+        )
+    )
+    service = build_service(venues=repository)
 
-    with pytest.raises(ReportAccessDeniedError):
+    report = service.create_report(
+        CreateReportRequest(
+            organization_id="demo-org",
+            venue_id="campus-west",
+            report_type=ReportType.LOST,
+            item_name="Green laptop bag",
+            public_description="A dark green laptop bag near the library",
+            category="laptop bag",
+        ),
+        actor,
+    )
+
+    assert report.venue_id == "campus-west"
+
+
+def test_report_rejects_unknown_organization() -> None:
+    service = build_service()
+    with pytest.raises(OrganizationNotFoundError):
         service.create_report(
             CreateReportRequest(
-                venue_id="other-campus",
+                organization_id="unknown-org",
+                venue_id="unknown-campus",
                 report_type=ReportType.LOST,
+                item_name="Green laptop bag",
                 public_description="A dark green laptop bag near the library",
                 category="laptop bag",
             ),
-            member(),
+            member(frozenset()),
         )
 
 
 def test_public_response_never_exposes_private_attributes() -> None:
-    service = ReportService(InMemoryReportRepository())
+    service = build_service()
     report = service.create_report(
         CreateReportRequest(
+            organization_id="demo-org",
             venue_id="campus-main",
             report_type=ReportType.LOST,
+            item_name="Silver laptop bag",
             public_description="A silver laptop bag near the auditorium",
             category="laptop bag",
             private_attributes={"serial_number": "PRIVATE-SERIAL"},
@@ -73,11 +146,13 @@ def test_public_response_never_exposes_private_attributes() -> None:
 
 
 def test_idempotent_retry_returns_original_report_for_the_same_user() -> None:
-    service = ReportService(InMemoryReportRepository())
+    service = build_service()
     original = service.create_report(
         CreateReportRequest(
+            organization_id="demo-org",
             venue_id="campus-main",
             report_type=ReportType.LOST,
+            item_name="Black backpack",
             public_description="A black backpack with a red keychain",
             category="backpack",
         ),
@@ -86,8 +161,10 @@ def test_idempotent_retry_returns_original_report_for_the_same_user() -> None:
     )
     retry = service.create_report(
         CreateReportRequest(
+            organization_id="demo-org",
             venue_id="campus-main",
             report_type=ReportType.LOST,
+            item_name="Black backpack",
             public_description="A different description on a network retry",
             category="laptop",
         ),
@@ -101,7 +178,7 @@ def test_idempotent_retry_returns_original_report_for_the_same_user() -> None:
 
 def test_idempotency_keys_are_scoped_to_the_authenticated_user() -> None:
     repository = InMemoryReportRepository()
-    service = ReportService(repository)
+    service = build_service(repository=repository)
     first_user = member()
     second_user = User(
         user_id="member-2",
@@ -110,8 +187,10 @@ def test_idempotency_keys_are_scoped_to_the_authenticated_user() -> None:
         authorised_venue_ids=frozenset({"campus-main"}),
     )
     request = CreateReportRequest(
+        organization_id="demo-org",
         venue_id="campus-main",
         report_type=ReportType.LOST,
+        item_name="Black backpack",
         public_description="A black backpack with a red keychain",
         category="backpack",
     )

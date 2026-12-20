@@ -23,7 +23,7 @@ def repository(table: FakeTable) -> DynamoDbUserRepository:
     return instance
 
 
-def test_new_profile_gets_only_the_default_member_role_and_venue() -> None:
+def test_new_profile_gets_member_role_without_organization_admin_scope() -> None:
     table = FakeTable()
     user = repository(table).get_or_create(
         "cognito-sub",
@@ -32,7 +32,7 @@ def test_new_profile_gets_only_the_default_member_role_and_venue() -> None:
     )
 
     assert user.application_role == ApplicationRole.MEMBER
-    assert user.authorised_venue_ids == frozenset({"campus-main"})
+    assert user.authorised_venue_ids == frozenset()
     assert table.put_calls[0]["ConditionExpression"] == "attribute_not_exists(PK)"
 
 

@@ -1,11 +1,14 @@
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from app.domain.entities.report import NormalisedAttributes, Report
+from app.domain.entities.venue import Venue
 from app.domain.enums import FoundReportStatus, LostReportStatus, ReportType
 from app.matching.candidate_service import CandidateService
 from app.matching.explanations import matching_label
 from app.matching.scoring import score_reports
 from app.repositories.local.in_memory_report_repository import InMemoryReportRepository
+from app.repositories.local.in_memory_venue_repository import InMemoryVenueRepository
 
 
 def make_report(
@@ -23,8 +26,10 @@ def make_report(
     return Report(
         report_id=report_id,
         venue_id="campus-main",
+        organization_id="org-a",
         report_type=report_type,
         public_description=description,
+        item_name=category,
         normalised_attributes=NormalisedAttributes(
             category=category,
             canonical_description_en=description,
@@ -94,7 +99,45 @@ def test_candidate_retrieval_is_venue_and_type_scoped() -> None:
     assert matches[0].found_report_id == "found-3"
 
 
+def test_candidate_retrieval_never_matches_across_organizations() -> None:
+    repository = InMemoryReportRepository()
+    lost = make_report("lost-org-a", ReportType.LOST, "phone", "Black smartphone")
+    found_other_org = replace(
+        make_report("found-org-b", ReportType.FOUND, "phone", "Found black smartphone"),
+        organization_id="org-b",
+        venue_id="campus-west",
+    )
+    repository.create(lost)
+    repository.create(found_other_org)
+
+    assert CandidateService(repository).find_matches(lost) == []
+
+
+def test_candidate_retrieval_matches_across_venues_within_same_organization() -> None:
+    repository = InMemoryReportRepository()
+    venues = InMemoryVenueRepository()
+    venues.create(
+        Venue(
+            venue_id="campus-west",
+            name="West Campus",
+            organization_id="org-a",
+        )
+    )
+    lost = make_report("lost-cross-venue", ReportType.LOST, "phone", "Black smartphone")
+    found = replace(
+        make_report("found-cross-venue", ReportType.FOUND, "phone", "Black smartphone found"),
+        venue_id="campus-west",
+    )
+    repository.create(lost)
+    repository.create(found)
+
+    matches = CandidateService(repository, venue_repository=venues).find_matches(lost)
+
+    assert len(matches) == 1
+    assert matches[0].found_report_id == found.report_id
+
+
 def test_match_labels_are_not_described_as_probabilities() -> None:
-    assert matching_label(0.80) == "Strong candidate"
-    assert matching_label(0.50) == "Possible candidate"
-    assert matching_label(0.20) == "Weak candidate"
+    assert matching_label(0.80) == "HIGH POTENTIAL"
+    assert matching_label(0.50) == "MODERATE POTENTIAL"
+    assert matching_label(0.20) == "LOW POTENTIAL"

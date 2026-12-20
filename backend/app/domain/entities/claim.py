@@ -10,6 +10,8 @@ class Claim:
     found_report_id: str
     claimant_user_id: str
     responses_to_private_questions: dict[str, str]
+    venue_id: str | None = None
+    lost_report_id: str | None = None
     claim_id: str = field(default_factory=lambda: str(uuid4()))
     supporting_evidence_keys: tuple[str, ...] = ()
     claim_status: ClaimStatus = ClaimStatus.SUBMITTED

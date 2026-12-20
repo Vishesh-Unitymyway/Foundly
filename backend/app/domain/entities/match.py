@@ -18,4 +18,5 @@ class Match:
     match_id: str = field(default_factory=lambda: str(uuid4()))
     explanation: str = ""
     match_status: MatchStatus = MatchStatus.SUGGESTED
+    status_history: tuple[str, ...] = (MatchStatus.SUGGESTED.value,)
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -9,8 +9,11 @@ from app.domain.enums import FoundReportStatus, LostReportStatus, ReportType
 class CreateReportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    organization_id: str = Field(min_length=1, max_length=128)
     venue_id: str = Field(min_length=1, max_length=128)
     report_type: ReportType
+    item_name: str = Field(min_length=2, max_length=160)
+    item_date: date | None = None
     public_description: str = Field(min_length=10, max_length=2000)
     category: str = Field(min_length=1, max_length=64)
     approximate_colour: str | None = Field(default=None, max_length=64)
@@ -36,7 +39,14 @@ class CreateReportRequest(BaseModel):
         max_length=5,
     )
 
-    @field_validator("venue_id", "public_description", "category", mode="before")
+    @field_validator(
+        "organization_id",
+        "venue_id",
+        "item_name",
+        "public_description",
+        "category",
+        mode="before",
+    )
     @classmethod
     def strip_required_text(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
@@ -46,9 +56,12 @@ class ReportResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     report_id: str
+    organization_id: str | None = None
     venue_id: str
     report_type: ReportType
     status: LostReportStatus | FoundReportStatus
+    item_name: str | None = None
+    item_date: date | None = None
     category: str
     public_description: str
     approximate_colour: str | None = None

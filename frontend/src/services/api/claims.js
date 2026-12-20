@@ -15,3 +15,11 @@ export function listMyClaims() {
 export function getClaim(claimId) {
   return apiRequest(`/api/v1/claims/${encodeURIComponent(claimId)}`)
 }
+
+export function updateClaim(claimId, payload) {
+  return apiRequest(`/api/v1/claims/${encodeURIComponent(claimId)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}

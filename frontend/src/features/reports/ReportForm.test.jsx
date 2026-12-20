@@ -13,9 +13,15 @@ vi.mock('../../services/api/uploads', () => ({
   uploadReportImage: vi.fn(),
 }))
 
-vi.mock('../../services/api/venues', () => ({
-  listVenues: vi.fn().mockResolvedValue({
-    items: [{ venue_id: 'campus-main', name: 'Main Campus' }],
+vi.mock('../../services/api/organizations', () => ({
+  listVerifiedOrganizations: vi.fn().mockResolvedValue({
+    items: [{
+      organization_id: 'demo-parul-university',
+      name: 'Parul University',
+      organization_type: 'University',
+      city: 'Parul',
+      venues: [{ venue_id: 'campus-main', name: 'Main Campus' }],
+    }],
     next_token: null,
   }),
 }))
@@ -33,12 +39,22 @@ function renderReportForm() {
   )
 }
 
+async function selectOrganizationAndVenue(user) {
+  await screen.findByRole('option', { name: /Parul University/ })
+  await user.selectOptions(
+    await screen.findByLabelText('Organization'),
+    'demo-parul-university',
+  )
+  await user.selectOptions(await screen.findByLabelText('Venue'), 'campus-main')
+}
+
 describe('ReportForm validation', () => {
   it('explains missing required information before making an API request', async () => {
     const user = userEvent.setup()
     renderReportForm()
 
-    await screen.findByRole('option', { name: 'Main Campus' })
+    await selectOrganizationAndVenue(user)
+    await user.type(screen.getByLabelText('Item name'), 'Black backpack')
     await user.click(screen.getByRole('button', { name: 'Submit lost report' }))
 
     expect(screen.getByText('Choose a category.')).toBeInTheDocument()
@@ -50,7 +66,8 @@ describe('ReportForm validation', () => {
     const user = userEvent.setup()
     renderReportForm()
 
-    await screen.findByRole('option', { name: 'Main Campus' })
+    await selectOrganizationAndVenue(user)
+    await user.type(screen.getByLabelText('Item name'), 'Brown wallet')
     await user.selectOptions(screen.getByLabelText('Category'), 'wallet')
     await user.type(
       screen.getByLabelText('Public description'),
@@ -70,7 +87,8 @@ describe('ReportForm validation', () => {
     const user = userEvent.setup()
     renderReportForm()
 
-    await screen.findByRole('option', { name: 'Main Campus' })
+    await selectOrganizationAndVenue(user)
+    await user.type(screen.getByLabelText('Item name'), 'Brown wallet')
     await user.selectOptions(screen.getByLabelText('Category'), 'wallet')
     await user.type(
       screen.getByLabelText('Public description'),
@@ -87,10 +105,9 @@ describe('ReportForm validation', () => {
     const user = userEvent.setup()
     renderReportForm()
 
-    await screen.findByRole('option', { name: 'Main Campus' })
     await user.click(screen.getByRole('button', { name: 'Submit lost report' }))
 
-    expect(await screen.findByText('Choose an organization.')).toBeInTheDocument()
+    expect(await screen.findByText('Choose a verified organization.')).toBeInTheDocument()
     expect(createReport).not.toHaveBeenCalled()
   })
 
@@ -99,7 +116,8 @@ describe('ReportForm validation', () => {
     createReport.mockResolvedValue({ report_id: 'report-1' })
     renderReportForm()
 
-    await user.selectOptions(await screen.findByLabelText('Organization'), 'campus-main')
+    await selectOrganizationAndVenue(user)
+    await user.type(screen.getByLabelText('Item name'), 'Brown wallet')
     await user.selectOptions(screen.getByLabelText('Category'), 'wallet')
     await user.type(
       screen.getByLabelText('Public description'),
@@ -109,7 +127,12 @@ describe('ReportForm validation', () => {
 
     await vi.waitFor(() => {
       expect(createReport).toHaveBeenCalledWith(
-        expect.objectContaining({ venue_id: 'campus-main', report_type: 'LOST' }),
+        expect.objectContaining({
+          organization_id: 'demo-parul-university',
+          venue_id: 'campus-main',
+          report_type: 'LOST',
+          item_name: 'Brown wallet',
+        }),
         expect.any(String),
       )
     })

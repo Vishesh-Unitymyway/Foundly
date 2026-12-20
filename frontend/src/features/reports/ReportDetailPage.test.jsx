@@ -68,7 +68,10 @@ describe('ReportDetailPage matches', () => {
     const submitClaim = screen.getByRole('link', { name: 'Submit ownership claim' })
 
     expect(viewFoundItem).toHaveAttribute('href', '/reports/found-1')
-    expect(submitClaim).toHaveAttribute('href', '/found-reports/found-1/claim')
+    expect(submitClaim).toHaveAttribute(
+      'href',
+      '/found-reports/found-1/claim?lost_report_id=lost-1',
+    )
     expect(screen.getByText(/Finder contact details are kept private/)).toBeInTheDocument()
   })
 })

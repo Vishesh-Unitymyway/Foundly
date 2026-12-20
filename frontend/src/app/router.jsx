@@ -15,15 +15,24 @@ import { AdminPage } from '../features/admin/AdminPage'
 import { AdminRoute } from '../features/admin/AdminRoute'
 import { ProfilePage } from '../features/profile/ProfilePage'
 import { OrganizationsPage } from '../features/organizations/OrganizationsPage'
+import { OrganizationApplicationPage } from '../features/organizations/OrganizationApplicationPage'
+import { VerifyOrganizationEmailPage } from '../features/organizations/VerifyOrganizationEmailPage'
+import { PlatformAdminRoute } from '../features/admin/PlatformAdminRoute'
+import {
+  PlatformAdminOrganizationReviewPage,
+  PlatformAdminOrganizationsPage,
+} from '../features/admin/PlatformAdminOrganizationsPage'
 
 export function AppRouter() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/organizations" element={<OrganizationsPage />} />
+      <Route path="/organizations/verify-email" element={<VerifyOrganizationEmailPage />} />
       <Route path="/signin" element={<SignInPage />} />
       <Route path="/signup" element={<SignUpPage />} />
       <Route element={<ProtectedRoute />}>
+        <Route path="/organizations/apply" element={<OrganizationApplicationPage />} />
         <Route element={<AppLayout />}>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/reports" element={<ReportsPage />} />
@@ -34,6 +43,10 @@ export function AppRouter() {
           <Route path="/claims" element={<ClaimsPage />} />
           <Route element={<AdminRoute />}>
             <Route path="/admin" element={<AdminPage />} />
+          </Route>
+          <Route element={<PlatformAdminRoute />}>
+            <Route path="/platform-admin/organizations" element={<PlatformAdminOrganizationsPage />} />
+            <Route path="/platform-admin/organizations/:applicationId" element={<PlatformAdminOrganizationReviewPage />} />
           </Route>
           <Route path="/profile" element={<ProfilePage />} />
         </Route>

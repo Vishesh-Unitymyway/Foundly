@@ -8,6 +8,8 @@ from app.api.v1.routes import (
     admin,
     claims,
     health,
+    notifications,
+    organization_applications,
     reports,
     uploads,
     users,
@@ -66,8 +68,12 @@ async def foundly_exception_handler(request: Request, exc: FoundlyError) -> JSON
 
 app.include_router(health.router, prefix="/api/v1")
 app.include_router(venues.router, prefix="/api/v1")
+app.include_router(venues.organization_router, prefix="/api/v1")
 app.include_router(uploads.router, prefix="/api/v1")
 app.include_router(reports.router, prefix="/api/v1")
+app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(claims.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
+app.include_router(organization_applications.router, prefix="/api/v1")
+app.include_router(organization_applications.admin_router, prefix="/api/v1")

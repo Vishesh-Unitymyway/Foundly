@@ -3,10 +3,10 @@ POSSIBLE_MATCH_THRESHOLD = 0.45
 
 def matching_label(score: float) -> str:
     if score >= 0.75:
-        return "Strong candidate"
+        return "HIGH POTENTIAL"
     if score >= POSSIBLE_MATCH_THRESHOLD:
-        return "Possible candidate"
-    return "Weak candidate"
+        return "MODERATE POTENTIAL"
+    return "LOW POTENTIAL"
 
 
 def build_explanation(
@@ -23,3 +23,11 @@ def build_explanation(
     if missing:
         parts.append("Missing: " + ", ".join(missing) + ".")
     return " ".join(parts)
+
+
+def suggested_next_action(score: float, conflicts: list[str]) -> str:
+    if conflicts:
+        return "Review conflicting details before contacting the other reporter."
+    if score >= 0.75:
+        return "Review the public details and submit a private ownership claim if appropriate."
+    return "Compare the available details and add more information if you can."
