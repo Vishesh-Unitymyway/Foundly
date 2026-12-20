@@ -88,7 +88,7 @@ export function AppLayout() {
             )}
           </div>
           <NavLink to="/claims" className={navClass}>My claims</NavLink>
-          {user?.role === 'VENUE_ADMIN' && (
+          {['VENUE_ADMIN', 'ORGANIZATION_ADMIN'].includes(user?.role) && (
             <NavLink to="/admin" className={navClass}>Admin</NavLink>
           )}
           <span className="ml-2 hidden text-sm text-slate-400 sm:inline">{user?.displayName}</span>

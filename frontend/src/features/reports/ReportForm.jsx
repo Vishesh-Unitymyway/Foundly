@@ -1,13 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { z } from 'zod'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { FormField } from '../../components/forms/FormField'
 import { ErrorState } from '../../components/feedback/ErrorState'
 import { createReport } from '../../services/api/reports'
+import { listVenues } from '../../services/api/venues'
 import { uploadReportImage } from '../../services/api/uploads'
 import { ImageUploader } from './ImageUploader'
 
 const schema = z.object({
+  venue_id: z.string().trim().min(1, 'Choose an organization.'),
   category: z.string().trim().min(1, 'Choose a category.').max(64, 'Category must be 64 characters or fewer.'),
   public_description: z.string().trim()
     .min(10, 'Add at least 10 characters to describe the item.')
@@ -30,8 +32,11 @@ const schema = z.object({
 
 export function ReportForm({ reportType }) {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const initialVenueId = searchParams.get('venue_id') || ''
   const [idempotencyKey] = useState(() => crypto.randomUUID())
   const [values, setValues] = useState({
+    venue_id: initialVenueId,
     category: '',
     public_description: '',
     approximate_colour: '',
@@ -45,6 +50,41 @@ export function ReportForm({ reportType }) {
   const [errors, setErrors] = useState({})
   const [submitError, setSubmitError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [organizationSearch, setOrganizationSearch] = useState('')
+  const [organizationLookup, setOrganizationLookup] = useState({
+    search: null,
+    items: [],
+    error: null,
+  })
+
+  useEffect(() => {
+    let active = true
+    listVenues({ search: organizationSearch, limit: 100 })
+      .then((response) => {
+        if (active) {
+          setOrganizationLookup({
+            search: organizationSearch,
+            items: response.items,
+            error: null,
+          })
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          setOrganizationLookup({
+            search: organizationSearch,
+            items: [],
+            error: error.message,
+          })
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [organizationSearch])
+  const organizationsLoading = organizationLookup.search !== organizationSearch
+  const organizations = organizationsLoading ? [] : organizationLookup.items
+  const organizationsError = organizationsLoading ? '' : organizationLookup.error
 
   const update = (event) => {
     setValues((current) => ({ ...current, [event.target.name]: event.target.value }))
@@ -77,7 +117,7 @@ export function ReportForm({ reportType }) {
       }
 
       const report = await createReport({
-        venue_id: 'campus-main',
+        venue_id: result.data.venue_id,
         report_type: reportType,
         public_description: result.data.public_description,
         category: result.data.category,
@@ -120,6 +160,39 @@ export function ReportForm({ reportType }) {
   return (
     <form onSubmit={submit} noValidate className="grid gap-6">
       {submitError && <ErrorState title="Unable to save report" message={submitError} />}
+      <FormField label="Find an organization" htmlFor="organization-search">
+        <input
+          id="organization-search"
+          value={organizationSearch}
+          onChange={(event) => setOrganizationSearch(event.target.value)}
+          className={inputClass}
+          placeholder="Search by organization name"
+        />
+      </FormField>
+      {organizationsError && <ErrorState title="Unable to load organizations" message={organizationsError} />}
+      <FormField label="Organization" htmlFor="venue_id" error={errors.venue_id}>
+        <select
+          id="venue_id"
+          name="venue_id"
+          value={values.venue_id}
+          onChange={update}
+          className={inputClass}
+          disabled={organizationsLoading || Boolean(organizationsError)}
+        >
+          <option value="">
+            {organizationsLoading ? 'Loading organizations...' : 'Choose an organization'}
+          </option>
+          {organizations.map((organization) => (
+            <option key={organization.venue_id} value={organization.venue_id}>
+              {organization.name}
+              {organization.address ? ` — ${organization.address}` : ''}
+            </option>
+          ))}
+        </select>
+        {!organizationsLoading && !organizationsError && organizations.length === 0 && (
+          <p className="mt-2 text-sm text-slate-400">No active organizations match your search.</p>
+        )}
+      </FormField>
       <FormField label="Category" htmlFor="category" error={errors.category}>
         <select id="category" name="category" value={values.category} onChange={update} className={inputClass}>
           <option value="">Choose a category</option>
@@ -156,7 +229,7 @@ export function ReportForm({ reportType }) {
       <FormField label="Photographs" htmlFor="images" hint="Optional. Maximum 3 images, 10 MB each.">
         <ImageUploader onFilesChange={setFiles} maxFiles={3} />
       </FormField>
-      <button type="submit" disabled={submitting} className="rounded-lg bg-cyan-400 px-5 py-3 font-semibold text-slate-950 disabled:opacity-60">
+      <button type="submit" disabled={submitting || organizationsLoading || Boolean(organizationsError) || organizations.length === 0} className="rounded-lg bg-cyan-400 px-5 py-3 font-semibold text-slate-950 disabled:opacity-60">
         {submitting ? 'Saving report...' : `Submit ${reportType.toLowerCase()} report`}
       </button>
     </form>

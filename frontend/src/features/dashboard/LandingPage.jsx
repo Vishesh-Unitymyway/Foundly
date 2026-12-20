@@ -20,6 +20,7 @@ export function LandingPage() {
           <div className="mt-8 flex flex-wrap gap-3">
             <Link to="/signin" className="rounded-lg bg-cyan-400 px-5 py-3 font-semibold text-slate-950">Sign in</Link>
             <Link to="/signup" className="rounded-lg border border-slate-700 px-5 py-3 font-semibold">Create account</Link>
+            <Link to="/organizations" className="rounded-lg border border-slate-700 px-5 py-3 font-semibold">Browse organizations</Link>
           </div>
           <ApiStatus />
         </div>

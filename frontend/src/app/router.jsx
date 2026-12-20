@@ -14,11 +14,13 @@ import { ClaimSubmitPage } from '../features/claims/ClaimSubmitPage'
 import { AdminPage } from '../features/admin/AdminPage'
 import { AdminRoute } from '../features/admin/AdminRoute'
 import { ProfilePage } from '../features/profile/ProfilePage'
+import { OrganizationsPage } from '../features/organizations/OrganizationsPage'
 
 export function AppRouter() {
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
+      <Route path="/organizations" element={<OrganizationsPage />} />
       <Route path="/signin" element={<SignInPage />} />
       <Route path="/signup" element={<SignUpPage />} />
       <Route element={<ProtectedRoute />}>
