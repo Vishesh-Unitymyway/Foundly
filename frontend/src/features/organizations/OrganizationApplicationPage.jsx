@@ -10,7 +10,6 @@ import { useAuth } from '../auth/useAuth'
 const initialForm = {
   organization_name: '',
   organization_type: '',
-  official_email: '',
   representative_name: '',
   designation: '',
   contact_phone: '',
@@ -23,7 +22,8 @@ const initialForm = {
 
 export function OrganizationApplicationPage() {
   const { user } = useAuth()
-  const [form, setForm] = useState({ ...initialForm, official_email: user?.email || '' })
+  const emailVerified = user?.emailVerified === true || user?.emailVerified === 'true'
+  const [form, setForm] = useState(initialForm)
   const [documents, setDocuments] = useState([])
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
@@ -76,6 +76,10 @@ export function OrganizationApplicationPage() {
   const submit = async (event) => {
     event.preventDefault()
     setError('')
+    if (!emailVerified) {
+      setError('Verify your Foundly account email before submitting an organization application.')
+      return
+    }
     if (documents.length === 0 || documents.length > 5) {
       setError('Upload between one and five supporting documents.')
       return
@@ -88,6 +92,7 @@ export function OrganizationApplicationPage() {
       }
       const response = await submitOrganizationApplication({
         ...form,
+        official_email: user?.email || '',
         website: form.website || null,
         documents: uploadedDocuments,
       })
@@ -106,13 +111,15 @@ export function OrganizationApplicationPage() {
           <p className="text-sm font-semibold text-cyan-300">Application received</p>
           <h1 className="mt-3 text-3xl font-bold">{result.application.organization_name}</h1>
           <p className="mt-4 text-slate-300">
-            Your application is waiting for official email verification. It will not appear in
-            Foundly&apos;s organization selector unless a Platform Admin approves it.
+            Your application is not approved yet. Platform Admin review begins only after official
+            email verification, and the organization will not appear in the selector unless an
+            admin explicitly approves it.
           </p>
           {result.verification_email_sent ? (
             <>
-              <p className="mt-4 rounded-lg border border-emerald-800 bg-emerald-950/40 p-4 text-emerald-200">
-                Check {result.application.official_email} for the single-use verification link.
+              <p role="status" className="mt-4 rounded-lg border border-emerald-800 bg-emerald-950/40 p-4 text-emerald-200">
+                A verification email was sent to {result.application.official_email}. Check for
+                the single-use verification link.
               </p>
               <button type="button" disabled={isResending} onClick={resendVerification} className="mt-3 rounded-lg border border-slate-700 px-4 py-2 text-sm disabled:opacity-50">
                 {isResending ? 'Sending…' : 'Resend verification email'}
@@ -148,9 +155,16 @@ export function OrganizationApplicationPage() {
         <Link to="/organizations" className="text-sm text-cyan-300">FOUNDLY · Organizations</Link>
         <h1 className="mt-6 text-3xl font-bold">Register your organization</h1>
         <p className="mt-2 text-slate-400">
-          Apply with a named representative using the organization&apos;s verified official email.
-          A Platform Admin reviews your details and supporting documents before approval.
+          Apply with a named representative using the verified official email associated with your
+          Foundly account. After you verify the application email, a Platform Admin reviews your
+          details and supporting documents before any approval.
         </p>
+        {!emailVerified && (
+          <p role="alert" className="mt-5 rounded-lg border border-amber-800 bg-amber-950/40 p-4 text-sm text-amber-200">
+            Your Foundly account email is not verified. Verify your account email and sign in again
+            before submitting; organization applications cannot bypass this requirement.
+          </p>
+        )}
         <form onSubmit={submit} className="mt-8 grid gap-5 rounded-2xl border border-slate-800 bg-slate-900 p-6 sm:grid-cols-2">
           <Field label="Organization name" name="organization_name" value={form.organization_name} onChange={change} placeholder="Example: North Valley University" required />
           <label className="block text-sm font-medium">
@@ -166,7 +180,7 @@ export function OrganizationApplicationPage() {
               <option>Other</option>
             </select>
           </label>
-          <Field label="Official email" name="official_email" type="email" value={form.official_email} onChange={change} placeholder="representative@organization.edu" required />
+          <Field label="Official email" name="official_email" type="email" value={user?.email || ''} onChange={change} placeholder="representative@organization.edu" required readOnly description="This must be the verified official email associated with your Foundly account." />
           <Field label="Authorized representative" name="representative_name" value={form.representative_name} onChange={change} placeholder="Your full name" required />
           <Field label="Designation" name="designation" value={form.designation} onChange={change} placeholder="Example: Student Services Director" required />
           <Field label="Contact phone" name="contact_phone" type="tel" value={form.contact_phone} onChange={change} placeholder="+1 555 010 1234" required />
@@ -198,7 +212,7 @@ export function OrganizationApplicationPage() {
             )}
           </label>
           {error && <p role="alert" className="text-sm text-red-300 sm:col-span-2">{error}</p>}
-          <button type="submit" disabled={isSubmitting} className="rounded-lg bg-cyan-400 px-5 py-3 font-semibold text-slate-950 disabled:opacity-60 sm:col-span-2">
+          <button type="submit" disabled={isSubmitting || !emailVerified} className="rounded-lg bg-cyan-400 px-5 py-3 font-semibold text-slate-950 disabled:opacity-60 sm:col-span-2">
             {isSubmitting ? 'Uploading and submitting…' : 'Submit organization application'}
           </button>
         </form>
@@ -207,7 +221,17 @@ export function OrganizationApplicationPage() {
   )
 }
 
-function Field({ label, name, value, onChange, placeholder, type = 'text', required = false }) {
+function Field({
+  label,
+  name,
+  value,
+  onChange,
+  placeholder,
+  type = 'text',
+  required = false,
+  readOnly = false,
+  description,
+}) {
   return (
     <label className="block text-sm font-medium">
       {label}
@@ -218,8 +242,10 @@ function Field({ label, name, value, onChange, placeholder, type = 'text', requi
         onChange={onChange}
         placeholder={placeholder}
         required={required}
+        readOnly={readOnly}
         className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-3"
       />
+      {description && <span className="mt-1 block text-xs font-normal text-slate-400">{description}</span>}
     </label>
   )
 }

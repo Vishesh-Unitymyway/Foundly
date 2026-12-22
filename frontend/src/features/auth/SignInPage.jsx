@@ -25,7 +25,7 @@ export function SignInPage() {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />
+    return <Navigate to={location.state?.from || '/dashboard'} replace />
   }
 
   const submit = async ({ email, role }) => {
@@ -72,7 +72,10 @@ export function SignInPage() {
           {errors.root && <p className="mt-2 text-sm text-red-400">{errors.root.message}</p>}
           <button type="submit" className="mt-5 w-full rounded-lg bg-cyan-400 px-4 py-3 font-semibold text-slate-950">Sign in</button>
         </form>
-        <Link to="/" className="mt-4 inline-block text-cyan-400">Return home</Link>
+        <Link to="/signup" state={location.state} className="mt-4 inline-block text-cyan-400">
+          Create account
+        </Link>
+        <Link to="/" className="ml-4 mt-4 inline-block text-cyan-400">Return home</Link>
       </AuthShell>
     )
   }
@@ -96,6 +99,9 @@ export function SignInPage() {
           Enter demo workspace
         </button>
       </form>
+      <Link to="/signup" state={location.state} className="mt-4 inline-block text-cyan-400">
+        Create account
+      </Link>
     </AuthShell>
   )
 }

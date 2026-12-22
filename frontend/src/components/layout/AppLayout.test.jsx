@@ -22,6 +22,32 @@ afterEach(() => {
 })
 
 describe('AppLayout match notifications', () => {
+  it('offers organization registration without granting member Platform Admin access', () => {
+    useAuth.mockReturnValue({
+      user: { userId: 'member-1', displayName: 'Member', role: 'MEMBER' },
+      signOut: vi.fn(),
+      profileError: null,
+    })
+    listNotifications.mockResolvedValue({ items: [] })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/dashboard']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/dashboard" element={<p>Dashboard content</p>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(screen.getByRole('link', { name: 'Register organization' }))
+      .toHaveAttribute('href', '/organizations/apply')
+    expect(screen.queryByRole('link', { name: 'Review organizations' })).not.toBeInTheDocument()
+  })
+
   it('shows a notification that opens the matching report', async () => {
     const user = userEvent.setup()
     useAuth.mockReturnValue({

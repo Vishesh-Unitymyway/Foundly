@@ -39,15 +39,17 @@ export function VerifyOrganizationEmailPage() {
               <>
                 <h1 className="mt-6 text-2xl font-bold">Email verified</h1>
                 <p className="mt-3 text-slate-300">
-                  Your official email is verified. The application is now waiting for Platform Admin
-                  review and will not appear in the organization selector until approved.
+                  Your official email is verified. The application is waiting for an explicit
+                  Platform Admin review and is not approved automatically. It will not appear in
+                  the organization selector until an admin approves it.
                 </p>
                 {state.result.admin_notification_sent ? (
                   <p className="mt-4 text-emerald-300">The review team has been notified.</p>
                 ) : (
                   <p role="alert" className="mt-4 text-amber-200">
                     Email verification succeeded, but the review team notification could not be sent.
-                    The application remains available in the protected review queue.
+                    The application remains available in the protected Platform Admin review queue;
+                    an administrator can still review it there.
                   </p>
                 )}
               </>

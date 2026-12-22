@@ -34,6 +34,9 @@ export function AuthProvider({ children }) {
       const authenticatedUser = {
         userId: payload.sub,
         email: payload.email,
+        emailVerified: payload.email_verified === true
+          || (typeof payload.email_verified === 'string'
+            && payload.email_verified.toLowerCase() === 'true'),
         displayName: payload.name || payload.email,
         role: 'MEMBER',
         authorisedVenueIds: [],

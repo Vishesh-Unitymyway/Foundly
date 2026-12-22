@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { z } from 'zod'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { AuthShell } from './AuthShell'
 import {
   cognitoConfirmSignUp,
@@ -24,6 +24,7 @@ const signUpSchema = z.object({
 
 export function SignUpPage() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { isAuthenticated, isRestoring, syncCognitoSession } = useAuth()
   const [stage, setStage] = useState('register')
   const [email, setEmail] = useState('')
@@ -43,7 +44,7 @@ export function SignUpPage() {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />
+    return <Navigate to={location.state?.from || '/dashboard'} replace />
   }
 
   const submitRegistration = async (event) => {
@@ -83,7 +84,7 @@ export function SignUpPage() {
       await cognitoConfirmSignUp(email, code)
       await cognitoSignIn(email, password)
       await syncCognitoSession()
-      navigate('/dashboard', { replace: true })
+      navigate(location.state?.from || '/dashboard', { replace: true })
     } catch (confirmationError) {
       setError(confirmationError.message || 'Confirmation failed')
     } finally {
@@ -111,7 +112,7 @@ export function SignUpPage() {
         <p className="text-slate-300">
           Real Cognito registration is disabled in local demo mode.
         </p>
-        <Link to="/signin" className="mt-5 inline-block text-cyan-400">
+        <Link to="/signin" state={location.state} className="mt-5 inline-block text-cyan-400">
           Go to sign in
         </Link>
       </AuthShell>
@@ -190,7 +191,7 @@ export function SignUpPage() {
         </form>
       )}
 
-      <Link to="/signin" className="mt-5 inline-block text-cyan-400">
+      <Link to="/signin" state={location.state} className="mt-5 inline-block text-cyan-400">
         Already have an account? Sign in
       </Link>
     </AuthShell>

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -22,8 +22,8 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-function renderApplicationPage() {
-  useAuth.mockReturnValue({ user: { email: 'rep@northvalley.edu' } })
+function renderApplicationPage(user = { email: 'rep@northvalley.edu', emailVerified: true }) {
+  useAuth.mockReturnValue({ user })
   return render(
     <MemoryRouter>
       <OrganizationApplicationPage />
@@ -32,9 +32,49 @@ function renderApplicationPage() {
 }
 
 describe('organization application form', () => {
+  it('prefills and locks the verified Foundly account email', () => {
+    renderApplicationPage()
+    const email = screen.getByLabelText(/^Official email/)
+
+    expect(email).toHaveValue('rep@northvalley.edu')
+    expect(email).toHaveAttribute('readonly')
+    expect(screen.getByText(
+      'This must be the verified official email associated with your Foundly account.',
+    )).toBeInTheDocument()
+  })
+
+  it.each([false, 'false'])(
+    'prevents submission when the account email is unverified (%s)',
+    async (emailVerified) => {
+      const user = userEvent.setup({ applyAccept: false })
+      const { container } = renderApplicationPage({
+        email: 'rep@northvalley.edu',
+        emailVerified,
+      })
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Your Foundly account email is not verified.',
+      )
+      expect(screen.getByRole('button', {
+        name: 'Submit organization application',
+      })).toBeDisabled()
+
+      await user.click(screen.getByRole('button', {
+        name: 'Submit organization application',
+      }))
+      fireEvent.submit(container.querySelector('form'))
+      expect(await screen.findByText(
+        'Verify your Foundly account email before submitting an organization application.',
+      )).toBeInTheDocument()
+      expect(uploadOrganizationDocument).not.toHaveBeenCalled()
+      expect(submitOrganizationApplication).not.toHaveBeenCalled()
+    },
+  )
+
   it('explains invalid document types before uploading', async () => {
     const user = userEvent.setup({ applyAccept: false })
     renderApplicationPage()
+    expect(screen.getByLabelText(/^Official email/)).toHaveValue('rep@northvalley.edu')
     const file = new File(['not a registration document'], 'notes.txt', {
       type: 'text/plain',
     })
@@ -98,6 +138,10 @@ describe('organization application form', () => {
         ],
       }),
     )
-    expect(screen.getByText(/Check rep@northvalley.edu/)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'A verification email was sent to rep@northvalley.edu.',
+    )
+    expect(screen.getByText(/Platform Admin review begins only after official email verification/))
+      .toBeInTheDocument()
   })
 })

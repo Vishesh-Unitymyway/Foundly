@@ -40,6 +40,7 @@ export function AppLayout() {
           </NavLink>
           <NavLink to="/dashboard" className={navClass}>Dashboard</NavLink>
           <NavLink to="/reports" className={navClass}>My reports</NavLink>
+          <NavLink to="/organizations/apply" className={navClass}>Register organization</NavLink>
           <div className="relative">
             <button
               type="button"
