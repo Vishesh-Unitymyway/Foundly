@@ -44,26 +44,30 @@ never be enabled outside local development.
 
 ## Current MVP Status
 
-The source contains local and DynamoDB-backed implementations of reporting,
-organization-scoped matching, claims, custody, and handover. The existing dev
-stack is deployed, but the latest application changes are not. Treat the live
-application as **not production-ready** until the reviewed migrations and
-application update are completed.
+Latest source commit on GitHub `main`:
+`ec7df42d6e362085f3c982519fc3cf6ad07c4292`
+(committed 2026-12-20 at 15:35:54 UTC).
 
-The deployed dev stack is not automatically updated by local source changes.
-The current local authorization, persistence, and validation fixes have not
-been deployed. See [infra/README.md](./infra/README.md) for verified deployment
-state and the remaining deployment prerequisites.
+**Frontend deployment:** Amplify Job #4 successfully built and deployed this
+commit to `https://main.d1h6x2ar0lufg9.amplifyapp.com`.
 
-The local venue directory includes the existing `campus-main` fixture and a
-fictional verified Parul demo organization. AWS organization discovery reads
-approved organization and active venue records from DynamoDB; onboarding or the
-development-only seed utility is required to populate them.
+**Backend deployment:** The live Lambda `foundly-dev-api` was last modified
+at `2026-12-20T15:04:16Z`. The `foundly-dev` CloudFormation stack was last
+updated at `2026-12-20T15:03:16Z`. These timestamps precede the latest Git
+commit. The exact deployed Lambda artifact has not yet been matched against
+the latest backend source commit, so backend source parity is **not verified**.
+
+The repository contains DynamoDB-backed reporting, organization-scoped
+matching, claims, custody, and handover workflows. Do not assume every latest
+backend source change is active on the live API until its deployed artifact
+has been verified.
+
+The deployed environment is a development sandbox, not a production service.
+Do not store real sensitive or time-critical lost-property information in it.
 
 The API exposes:
-
 - `/health`
-- `/api/v1/organizations` (verified organization and venue discovery)
+- `/api/v1/organizations`
 - `/api/v1/notifications`
 - `/api/v1/reports`
 - `/api/v1/reports/mine`
@@ -80,7 +84,7 @@ The API exposes:
 
 ## Live AWS Dev URLs
 
-- Amplify frontend: `https://main.d231r4qzom1ynt.amplifyapp.com`
+- Amplify frontend: `https://main.d1h6x2ar0lufg9.amplifyapp.com`
 - API Gateway: `https://b6v5wkykd9.execute-api.ap-south-1.amazonaws.com`
 - AWS region: `ap-south-1`
 - CloudFormation stack: `foundly-dev`

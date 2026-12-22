@@ -12,9 +12,18 @@
   durable outbox and scheduled retry worker.
 - Least-privilege baseline DynamoDB and S3 permissions.
 
-The `foundly-dev` stack is deployed. The current local template and application
-source contain changes that have **not** been deployed; do not infer live
-behavior from the local files.
+The `foundly-dev` development stack is deployed.
+
+The latest GitHub `main` commit is
+`ec7df42d6e362085f3c982519fc3cf6ad07c4292`. Amplify Job #4 successfully
+deployed this commit to `https://main.d1h6x2ar0lufg9.amplifyapp.com`.
+
+The live Lambda `foundly-dev-api` was last modified at
+`2026-12-20T15:04:16Z`; the stack was last updated at
+`2026-12-20T15:03:16Z`. Both timestamps precede the latest source commit.
+The exact Lambda artifact has not yet been matched against that commit.
+Therefore, latest backend source parity is **not verified**. Do not infer
+that local backend changes are live until the deployed artifact is verified.
 
 Expected AWS resources are billable under the user's account. Deploy only after
 region, account, cost, and permission approval.
@@ -166,7 +175,7 @@ CloudFormation stack: `foundly-dev`
 
 API: `https://b6v5wkykd9.execute-api.ap-south-1.amazonaws.com`
 
-Amplify: `https://main.d231r4qzom1ynt.amplifyapp.com`
+Amplify: `https://main.d1h6x2ar0lufg9.amplifyapp.com`
 
 Cognito User Pool: `ap-south-1_Ksurv3tPa`
 
